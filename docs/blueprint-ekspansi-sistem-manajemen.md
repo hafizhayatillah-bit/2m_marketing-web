@@ -91,7 +91,9 @@ Satu project Supabase, tiga skema:
 - `mgmt` berisi jurnal, tabel pemetaan ID, dan agregat harian milik modul Laporan.
 - `management-api` memakai role database yang hanya bisa `SELECT` di `public`, dan menulis di `absensi` serta `mgmt`. `kasir-api` tidak diberi akses ke `absensi` dan `mgmt`.
 
-Karena Gaji, Aset, dan Laporan ada di aplikasi dan database yang sama, integrasinya cukup lewat query SQL. Tidak perlu akun service, view lintas project, atau API antar service.
+Karena Gaji, Aset, dan Laporan ada di aplikasi dan database yang sama, integrasinya cukup lewat query SQL.
+
+Management **melihat** data kasir dengan membaca database langsung (stok, receipt, laba semua cabang). Sebaliknya, pekerjaan management yang **mengubah** data kasir (persetujuan PO, perintah pindah stok, katalog produk, daftar supplier) dikirim ke endpoint `kasir-api` dengan token service. Dengan begitu aturan stok dan harga tetap dijaga di satu tempat, yaitu kasir. Panggilan API antar service hanya untuk pekerjaan seperti ini, jumlahnya sedikit.
 
 Modul Laporan ditulis mengikuti aturan kerja `absensi_2m`: raw SQL dengan psycopg, migrasi `.sql` aditif yang dijalankan owner, tanpa dependency runtime baru, satu tahap satu branch, dan setiap route wajib lolos `test_route_guard.py`.
 
@@ -106,8 +108,9 @@ Setiap sumber mengirim data dalam bentuk yang sama. Semua entri membawa `cabang_
 | Kasir: penjualan | `orders` + `order_items` status `PAID` (cabang, SKU, qty, harga, `cost_price` snapshot, `paid_at`) | Harian | Agregat harian per cabang dan SKU |
 | Kasir: stok | `stock_movements`: barang masuk (`in` + `unit_cost`), susut (`out`, `adjust` negatif), temuan (`adjust` positif) | Harian | Agregat harian per cabang dan SKU |
 | Kasir: biaya | `expenses` per cabang, kecuali kategori gaji (lihat aturan) | Bulanan, saat tutup buku | Jurnal biaya operasional |
-| Gaji (`absensi_2m`) | Estimasi gaji per divisi per periode Hijriah, status draft/final, dan `final_drift` | Bulanan, saat tutup buku; koreksi saat periode final | Jurnal biaya gaji, dibagi ke bulan Masehi |
-| Aset (`absensi_2m`) | `harga_total`, `nilai_sisa`, `umur_bulan`, `tanggal_mulai`, divisi per aset | Bulanan | Jurnal biaya penyusutan, dihitung di `management-api` |
+| Gaji (`absensi_2m`) | Estimasi gaji per divisi per periode Hijriah, status draft/final, dan `final_drift` | Per periode Hijriah; koreksi saat periode final | Jurnal biaya gaji per periode Hijriah, utuh (tidak dibagi ke bulan Masehi) |
+| Aset (`absensi_2m`) | Aset beli: `harga_total`, `nilai_sisa`, `umur_bulan`, `tanggal_mulai`. Aset sewa (Tahap 9): nilai dan siklus sewa. Riwayat divisi per aset | Bulanan | Jurnal biaya penyusutan dan biaya sewa, dihitung di `management-api` |
+| Input manual di management | BPJS bagian perusahaan, THR, dan biaya lain yang tidak melekat ke toko (cabang "Umum") | Bulanan | Jurnal biaya, kategori sendiri |
 
 Prinsip skema `mgmt.journal_entries`:
 
@@ -141,21 +144,22 @@ Aturan pencatatan:
 - **PO dan barang masuk bukan biaya.** Stok bertambah saat barang diterima. HPP baru muncul saat barang terjual, dihitung dengan rata-rata tertimbang dari harga terima (sudah berjalan di kasir).
 - **HPP tidak boleh kosong.** Item dengan `cost_price` kosong sekarang dihitung sebagai HPP 0, sehingga laba terlihat lebih tinggi. Laporan menampilkan jumlahnya sebagai `missing_cost_lines`. Laporan sebuah periode baru dianggap sah bila angka ini 0.
 - **Susut stok = biaya.** Barang keluar tanpa penjualan (`out`) dan selisih opname/koreksi (`adjust`) dinilai dengan modal saat kejadian: `−qty × cost_price`. Temuan stok (`adjust` positif) mengurangi susut. Supaya nilainya tidak berubah saat modal berubah, `apply_movement` perlu menyimpan `unit_cost` = `cost_price` cabang saat itu untuk tipe `out` dan `adjust`, tidak hanya untuk `in`.
-- **Biaya gaji = estimasi gaji dari `absensi_2m`.** Sekarang isinya hanya nominal × hadir (harian) atau nominal bulanan. BPJS bagian perusahaan dan THR belum ada di sistem mana pun; sampai diputuskan, keduanya dicatat manual sebagai biaya di kasir dengan kategori sendiri (lihat keputusan terbuka).
-- **Gaji Hijriah dibagi ke bulan Masehi.** Periode gaji mengikuti bulan Hijriah, sedangkan laporan laba dan modul Aset memakai bulan Masehi. Gaji satu periode dibagi ke bulan Masehi secara pro-rata jumlah hari periode yang jatuh di bulan itu. Untuk gaji harian, pembagian bisa lebih tepat memakai tanggal hadir, tapi itu butuh akses ke data absensi per hari; pro-rata hari cukup untuk MVP.
-- **Gaji draft dulu, koreksi saat final.** Periode Hijriah bisa belum final saat bulan Masehi ditutup. Saat tutup buku, jurnal memakai estimasi draft. Saat periode final, selisihnya ditulis sebagai entri koreksi. `final_drift` (selisih setelah final) juga masuk sebagai entri koreksi di bulan tempat koreksi itu dibayar.
+- **Biaya gaji = estimasi gaji dari `absensi_2m`.** Isinya nominal × hadir (harian) atau nominal bulanan.
+- **BPJS dan THR (diputuskan): disediakan tempatnya, diisi manual.** Web management menyediakan kategori biaya "BPJS" dan "THR" per cabang (termasuk "Umum"). Diinput di management, bukan di web admin kasir, karena ini data gaji. Kategori dibuat sebagai data, bukan kode, jadi bila tidak terpakai cukup dinonaktifkan tanpa mengubah program. THR dicatat di bulan dibayarkan.
+- **Gaji tetap per periode Hijriah (diputuskan).** Gaji satu periode Hijriah dicatat utuh, tidak dipecah. Periode itu masuk ke laporan **bulan Masehi saat gajian terjadi** (`end_date + 1 hari`). Penjualan, stok, biaya operasional, dan modul Aset tetap memakai bulan Masehi. Karena bulan Hijriah 29–30 hari, sesekali ada bulan Masehi yang kebagian dua kali gajian atau tidak sama sekali; laporan menandai bulan seperti itu.
+- **Gaji draft dulu, koreksi saat final.** Periode Hijriah bisa belum final saat bulan laporan ditutup. Saat tutup buku, jurnal memakai estimasi draft. Saat periode final, selisihnya ditulis sebagai entri koreksi. `final_drift` (selisih setelah final) juga masuk sebagai entri koreksi di bulan tempat koreksi itu dibayar.
 - **Gaji hanya dari satu sumber.** Setelah Gaji terhubung, kategori "Gaji staf" di `expenses` tidak ikut diimpor dan dihapus dari daftar kategori bawaan admin POS. Sebelum itu, kategori tersebut tetap dipakai sebagai input sementara. Orang yang ada di `excluded_actor` (tidak digaji lewat `absensi_2m`) harus dicatat manual bila memang dibayar.
 - **Penyusutan dihitung di `management-api`, bukan diambil dari Alokasi Aset.** Alokasi Aset adalah keputusan membagi laba untuk menabung/menutup biaya aset, bukan biaya. Penyusutan garis lurus per aset beli: `(harga_total − nilai_sisa) / umur_bulan` per bulan, mulai bulan `tanggal_mulai`, selama `umur_bulan`, dibebankan ke cabang sesuai divisi aset. Aset yang data keuangannya belum lengkap tidak disusutkan dan muncul sebagai peringatan.
-- **Aset sewa bukan penyusutan.** Biaya sewa (misalnya kontrakan) masuk ke biaya operasional, satu kali saja: lewat `expenses` kategori "Sewa" di kasir, atau dari data sewa di modul Aset (Tahap 9 `absensi_2m`), bukan keduanya.
-- **Aset pindah cabang.** Modul Aset menyimpan satu divisi per aset tanpa riwayat. Untuk sementara penyusutan bulan berjalan mengikuti divisi aset saat tutup buku. Kalau perlu lebih tepat, divisi aset harus disimpan dengan bulan efektif (pola append-only yang sudah dipakai di `absensi_2m`).
+- **Sewa dari modul Aset (diputuskan).** Sewa (kontrakan, ruko) dicatat sebagai aset sewa di modul Aset (Tahap 9 `absensi_2m`). Fitur sewa di sana adalah *tabungan* untuk pembayaran berikutnya, jadi biayanya untuk laporan laba dihitung terpisah di `management-api`: nilai sewa dibagi rata per bulan sepanjang siklusnya (sewa tahunan Rp12 juta = Rp1 juta per bulan), dibebankan ke cabang sesuai divisi aset. Kategori "Sewa" di web admin kasir dihapus dari daftar bawaan supaya sewa tidak tercatat dua kali.
+- **Riwayat divisi aset (diputuskan).** Divisi aset disimpan dengan bulan efektif ("mulai bulan X, aset ini di divisi Y"), append-only seperti nominal gaji di `employee_wage`. Penyusutan dan sewa tiap bulan dibebankan ke divisi yang berlaku di bulan itu. Ini perubahan di modul Aset (`asset_divisi`).
 - **Pembayaran ke supplier** (termasuk beli tempo) adalah arus kas, bukan laba. Laporan kasir sudah memisahkan `pembelian` dan `kas_bersih` dari laba.
 - **Retur dan void** dicatat sebagai entri koreksi. Fiturnya belum ada di kasir dan perlu dibangun (Fase 3).
-- **Biaya Pusat ke "Umum".** Gaji divisi Pusat/OPERASIONAL, penyusutan aset Pusat, dan biaya lintas cabang lain (manajer, gudang, driver bersama) dicatat ke cabang semu "Umum". "Umum" diperlakukan seperti cabang: punya `cabang_id` sendiri, tampil sebagai baris di laporan (lazimnya laba negatif karena tanpa omzet), dan ikut dijumlah di laba total. Rumus `laba_total = Σ laba_cabang` tetap berlaku.
+- **Biaya Pusat ke "Umum" (diputuskan).** Gaji divisi Pusat/OPERASIONAL, admin operasional, penyusutan dan sewa aset Pusat, dan biaya lain yang tidak terikat ke cabang mana pun (manajer, gudang, driver bersama) dicatat ke cabang semu "Umum". Tidak dibagi ke toko. "Umum" diperlakukan seperti cabang: punya `cabang_id` sendiri, tampil sebagai baris di laporan (lazimnya laba negatif karena tanpa omzet), dan ikut dijumlah di laba total. Rumus `laba_total = Σ laba_cabang` tetap berlaku.
 
 Hubungan dengan modul Alokasi Aset:
 
 - Modul Aset butuh "laba sebelum alokasi aset" per divisi toko, yang sekarang diketik manual. Karena modul Laporan dan modul Aset ada di aplikasi yang sama, angka ini nanti bisa diisi otomatis dari laporan laba.
-- Angka yang dikirim harus `laba_cabang + penyusutan`, bukan `laba_cabang`. Kalau laba yang sudah dikurangi penyusutan dipakai untuk mengalokasikan dana penutup aset, biaya aset terpotong dua kali.
+- Angka yang dikirim harus `laba_cabang + penyusutan + biaya_sewa`, bukan `laba_cabang`. Kalau laba yang sudah dikurangi penyusutan dan sewa dipakai lagi untuk mengalokasikan dana penutup aset dan tabungan sewa, biayanya terpotong dua kali.
 - Laba cabang semu "Umum" tidak dikirim, karena modul Aset tidak memberi laba ke Pusat. Konsekuensinya, laba per divisi toko di modul Aset lebih besar dari laba total perusahaan sebesar beban "Umum". Ini perlu disadari owner saat mengatur besar pool.
 
 ## Infrastruktur dan biaya
@@ -181,13 +185,26 @@ Sumber: [Render compute plans](https://render.com/docs/compute-plans), [Render p
 
 ```mermaid
 flowchart LR
+  P[Pindah DB absensi<br/>minggu ini] --> F0
   F0[Fase 0<br/>Rapikan data kasir] --> F1[Fase 1<br/>Laporan laba lengkap<br/>dari data kasir]
   F1 --> G1{Gate 1}
   G1 --> F2[Fase 2<br/>absensi_2m jadi<br/>management-api]
-  F2 --> F3[Fase 3<br/>Void/retur dan PO<br/>di kasir]
+  F2 --> F3[Fase 3<br/>Void/retur, PO,<br/>mode offline]
   F3 --> G2{Gate 2}
   G2 --> F4[Fase 4<br/>Rollout semua cabang]
 ```
+
+**Langkah minggu ini: pindah database Gaji + Aset** (target selesai Jumat 4 Des 2026, sebelum gajian Kamis 10 Des)
+
+Kasir belum jalan (masih menunggu QRIS), jadi sekarang waktu paling aman untuk menyatukan database. Dikerjakan sebagai satu tahap/branch di repo `absensi_2m`.
+
+1. Naikkan project Supabase kasir dari Free ke Pro **sebelum** data gaji masuk, supaya ada backup harian. Region sudah Singapore. Bila database absensi lama ada di region lain, perpindahan ini sekaligus memindahkannya ke Singapore.
+2. `pg_dump` database absensi lama dan simpan file dump-nya di luar Supabase.
+3. Restore ke skema `absensi` di project kasir.
+4. Atur `search_path` ke `absensi, mgmt, public` di `get_db` dan di `pull_job.py`.
+5. Ganti `DATABASE_URL` di service Render `absensi_2m` **dan** di secret GitHub Actions yang dipakai penarikan absensi harian. Kalau secret ini terlewat, job harian tetap menulis ke database lama.
+6. Uji: login, daftar periode dan estimasi gaji, slip PDF dan ZIP, satu kali penarikan absensi, ringkasan Aset, dan pratinjau alokasi (dry-run, termasuk `pg_advisory_xact_lock` lewat pooler).
+7. Database lama tidak dihapus sampai gajian 10 Des selesai dan periodenya final. Bila ada masalah sebelum itu, kembalikan `DATABASE_URL` ke database lama. Perubahan yang terjadi di database baru sejak pindah harus diulang manual, jadi selama masa uji jangan ada input nominal atau finalisasi kecuali perlu.
 
 **Fase 0: Rapikan data kasir** (di repo kasir, tanpa service baru)
 
@@ -195,7 +212,7 @@ flowchart LR
 - Wajibkan SKU untuk produk yang dijual (`products.sku` sekarang boleh kosong).
 - Simpan `unit_cost` pada movement `out` dan `adjust`.
 - Tegakkan `stock_movements` sebagai append-only di level database (cabut hak `UPDATE`/`DELETE` dari role aplikasi, atau pakai trigger). Sekarang aturan ini baru dijaga lewat kode.
-- Pastikan project Supabase kasir di Pro, atau `pg_dump` malam sudah berjalan untuk database kasir dan database absensi.
+- Hapus "Gaji staf" dan "Sewa" dari kategori biaya bawaan admin POS, karena gaji dan sewa datang dari modul Gaji dan Aset.
 
 **Fase 1: Laporan laba lengkap dari data kasir** (masih di admin POS)
 
@@ -206,20 +223,45 @@ Gate 1: untuk satu cabang selama satu bulan penuh, laba dari laporan cocok denga
 
 **Fase 2: `absensi_2m` jadi `management-api`** (di repo `absensi_2m`, beberapa tahap/branch)
 
-- Pindah database: pindahkan tabel Gaji + Aset ke skema `absensi` di project Supabase kasir (`pg_dump` dari DB lama, restore ke skema baru), atur `search_path` di `get_db`, uji semua halaman Gaji + Aset, baru matikan DB lama. Lakukan di luar jam gajian dan jangan saat bulan alokasi sedang difinalisasi.
-- Buat skema `mgmt`, role database `management-api` (baca `public`, tulis `absensi` + `mgmt`), dan tabel pemetaan cabang ↔ divisi (termasuk Pusat → "Umum").
+- Buat skema `mgmt`, role database `management-api` (baca `public`, tulis `absensi` + `mgmt`), dan tabel pemetaan cabang ↔ divisi (termasuk Pusat dan admin operasional → "Umum").
 - Tambah modul Laporan dengan permission baru `laporan`: laporan laba per cabang dan gabungan, tutup buku bulanan, jurnal.
-- Isi jurnal bulanan: `expenses` kasir (dengan aturan tutup buku), gaji per divisi (pro-rata Hijriah → Masehi, draft lalu koreksi), dan penyusutan.
+- Riwayat divisi aset dengan bulan efektif di modul Aset.
+- Pindahkan pekerjaan super admin dari admin POS ke management: lihat semua cabang (stok, receipt, laba) dan kelola katalog produk lewat endpoint `kasir-api`.
+- Input biaya manual di management: kategori "BPJS", "THR", dan biaya cabang "Umum". Kategori disimpan sebagai data dan bisa dinonaktifkan.
+- Isi jurnal bulanan: `expenses` kasir (dengan aturan tutup buku), gaji per periode Hijriah di bulan gajian (draft lalu koreksi), penyusutan, biaya sewa dari aset sewa (setelah Tahap 9 `absensi_2m`), dan input manual.
 - Laporan yang memuat gaji hanya tampil di `management-api` dengan permission `gaji` atau `laporan`, bukan di admin POS yang masih satu akun bersama.
 - Pindahkan frontend kasir ke Render Static Site.
 - Opsional: isi otomatis "laba sebelum alokasi aset" per divisi toko di modul Aset dari laporan laba.
 
-**Fase 3: Void/retur dan PO di kasir**
+**Fase 3: Void/retur, PO, dan mode offline di kasir**
 
+- **Akun per cabang di web admin:** satu akun per kepala cabang, hanya bisa membuka cabangnya sendiri, menggantikan akun bersama sekarang. Memakai ulang pola login `absensi_2m`. Ini harus ada sebelum PO, supaya tercatat cabang mana yang mengajukan dan menerima barang.
 - Void/retur untuk order `PAID`: entri koreksi penjualan dan movement stok balik.
-- PO formal bila dibutuhkan (lihat keputusan terbuka).
+- **PO dengan persetujuan pusat (diputuskan):**
+  1. **Ajuan.** Kepala cabang membuat PO di web admin: barang apa saja, jumlah yang diajukan, supplier usulan, dan **perkiraan harga beli** per barang. Dari perkiraan ini pusat melihat berapa uang yang akan disetujui. PO bisa ditandai **mendesak**; PO mendesak langsung mengirim notifikasi ke pusat (Telegram, seperti notifikasi penarikan absensi yang sudah ada).
+  2. **Persetujuan.** Pusat menyetujui di web management dan menentukan jumlah yang disetujui per barang (boleh lebih kecil dari ajuan), atau menolak dengan alasan. Pusat juga boleh **mengganti supplier** usulan cabang. Kalau supplier diganti, perkiraan harga beli ikut diperbarui oleh pusat, supaya total yang disetujui sesuai supplier baru. Supplier dan harga usulan cabang tetap tersimpan di riwayat.
+  3. **Menunggu barang.** PO yang disetujui muncul di daftar tunggu cabang.
+  4. **Penerimaan, boleh bertahap.** Setiap kali barang datang, kepala cabang mencatat satu penerimaan: jumlah datang, jumlah baik, jumlah rusak, dan **harga beli sebenarnya** dari nota supplier per barang. Harga dari nota inilah yang menjadi modal (bukan perkiraan), dan selisihnya terhadap perkiraan disetujui terlihat di laporan management. Satu PO bisa punya beberapa penerimaan (hari ini 7, minggu depan 3). PO selesai bila semua barang yang disetujui sudah diterima, atau ditutup lebih awal dengan alasan (misalnya supplier kehabisan barang).
+  5. **Barang rusak, dua pilihan per penerimaan:**
+     - **Dikembalikan ke supplier.** Dicatat sebagai retur ke supplier lengkap dengan jumlah, alasan, dan tanggal. Tidak masuk stok dan tidak dibayar. Bila supplier mengirim pengganti, pengganti itu dicatat sebagai penerimaan berikutnya di PO yang sama.
+     - **Diterima rusak.** Tetap dibayar ke supplier, tidak masuk stok yang bisa dijual, dan nilainya dicatat sebagai susut cabang itu.
+  6. **Stok.** Hanya jumlah baik yang masuk stok, lewat jalur stok yang sama (`stock_in`), jadi modal rata-rata dan ledger tidak berubah caranya.
 
-Gate 2: selama dua minggu di cabang percontohan, stok akhir sistem cocok dengan opname dan rekonsiliasi kas harian (QRIS masuk vs omzet) cocok.
+  Jumlah ajuan, jumlah disetujui, setiap penerimaan, barang rusak dan nasibnya (dikembalikan atau diterima rusak), supplier, siapa, dan kapan disimpan semua, tidak ditimpa, supaya riwayatnya jelas. Dari data ini nanti bisa dilihat, misalnya, supplier mana yang paling sering mengirim barang rusak.
+
+  Daftar supplier disimpan sebagai data tersendiri, dikelola pusat dari management.
+
+  **Barang masuk hanya lewat PO (diputuskan).** Tidak ada lagi barang masuk manual tanpa PO. Di kode kasir sekarang ada dua jalan yang harus ditutup: form "barang masuk" di admin POS (`POST /stock/in`) dan stok awal saat produk ditambahkan ke cabang (`initial_qty`). Koreksi stok dan opname tetap boleh untuk membetulkan selisih hitungan, tapi wajib diberi alasan, dan koreksi yang menambah stok ditandai di laporan management supaya tidak dipakai sebagai jalan pintas barang masuk. Data PO milik kasir (skema `public`). Persetujuan dari management dikirim lewat endpoint `kasir-api` dengan token service, bukan dengan menulis langsung ke database, karena role `management-api` hanya bisa membaca skema kasir.
+- **Pindah stok antar cabang, ditengahi pusat (diputuskan):**
+  1. **Permintaan.** Cabang yang butuh barang mengajukan permintaan ke pusat (bukan langsung ke cabang lain).
+  2. **Perintah kirim.** Pusat, dari management, menentukan cabang mana yang mengirim dan berapa jumlahnya.
+  3. **Konfirmasi pengirim.** Cabang pengirim mengonfirmasi perintah itu, lalu mencatat barang yang dikirim; stoknya berkurang. Bila stok fisiknya kurang, cabang pengirim boleh mengonfirmasi **jumlah lebih kecil** dengan alasan (misalnya "hanya bisa kirim 6, stok fisik kurang"), atau menolak dengan alasan. Pusat melihat kekurangannya dan bisa membuat perintah tambahan ke cabang lain.
+  4. **Penerimaan.** Cabang penerima mencatat jumlah aktual yang diterima; stoknya bertambah. Selisih (misalnya rusak di jalan) dicatat dengan alasan dan menjadi susut.
+
+  Setiap langkah tercatat siapa dan kapan, jadi selalu jelas posisi barang: diminta, diperintahkan, dikirim, atau diterima. Barang dinilai dengan modal cabang pengirim, lalu digabung ke modal rata-rata cabang penerima. Pindah stok bukan penjualan dan bukan susut, jadi tidak mengubah laba gabungan; laba per cabang tetap benar karena modalnya ikut pindah. Perlu tipe movement baru (`transfer_out`, `transfer_in`).
+- **Mode offline sebagai cadangan (diputuskan perlu):** saat internet mati, staf tetap bisa mencatat penjualan tunai di perangkat. Transaksi disimpan di perangkat dan dikirim otomatis saat internet kembali, memakai kunci unik per transaksi supaya tidak tercatat dua kali. QRIS tidak bisa offline. Stok dipotong saat transaksi terkirim ke server, sehingga stok bisa minus sementara; ini sudah diizinkan (`branch_stock.qty` boleh negatif).
+
+Gate 2: selama dua minggu di cabang percontohan, stok akhir sistem cocok dengan opname, rekonsiliasi kas harian (QRIS masuk + tunai vs omzet) cocok, dan satu uji putus internet berhasil tanpa transaksi dobel atau hilang.
 
 **Fase 4: Rollout ke semua cabang.**
 
@@ -233,33 +275,52 @@ Risiko terbesar adalah laba yang terlihat lebih tinggi dari kenyataan (HPP koson
 | --- | --- |
 | Laba terlalu tinggi karena HPP kosong dihitung 0 | Fase 0 isi `cost_price`; laporan tidak sah bila `missing_cost_lines` > 0 |
 | Susut stok tidak masuk laba | Susut jadi komponen rumus; `unit_cost` disimpan pada `out`/`adjust` |
-| Laba terlalu tinggi karena BPJS dan THR tidak tercatat | Catat manual sebagai biaya terpisah sampai ada sumber resmi |
-| Gaji terhitung dua kali (`expenses` "Gaji staf" + `absensi_2m`) | Kategori gaji dikeluarkan dari impor setelah Gaji terhubung |
-| Biaya aset terpotong dua kali (penyusutan + Alokasi Aset) | Alokasi Aset diperlakukan sebagai pembagian laba, bukan biaya; laba yang dikirim ke modul Aset = laba + penyusutan |
-| Sewa terhitung dua kali (`expenses` "Sewa" + aset sewa) | Tentukan satu sumber untuk sewa |
+| Laba terlalu tinggi karena BPJS dan THR tidak tercatat | Kategori BPJS dan THR disediakan di management, diisi manual |
+| Gaji terhitung dua kali (`expenses` "Gaji staf" + `absensi_2m`) | Kategori "Gaji staf" dihapus dari admin POS dan tidak ikut diimpor |
+| Biaya aset terpotong dua kali (penyusutan + Alokasi Aset) | Alokasi Aset diperlakukan sebagai pembagian laba, bukan biaya; laba yang dikirim ke modul Aset = laba + penyusutan + sewa |
+| Sewa terhitung dua kali (`expenses` "Sewa" + aset sewa) | Sewa hanya dari modul Aset; kategori "Sewa" dihapus dari admin POS |
+| Biaya sewa belum masuk laba sampai Tahap 9 `absensi_2m` jadi | Selama itu laporan diberi keterangan "belum termasuk sewa" |
 | Divisi di absensi tidak cocok dengan cabang kasir | Tabel pemetaan `mgmt.id_map`; divisi tanpa pemetaan menggagalkan tutup buku, bukan diabaikan diam-diam |
 | Gaji bergantung pada API absensi pusat milik grup | Cek konsistensi dan notifikasi Telegram sudah ada di `pull_job.py`; laporan manajemen menandai bulan yang periode gajinya masih draft |
 | Biaya berubah setelah periode ditutup | Snapshot saat tutup buku; perubahan setelahnya jadi entri koreksi |
 | Job laporan atau deploy modul manajemen menjatuhkan kasir | Dua web service terpisah; `management-api` hanya baca di skema kasir |
 | Gaji, Aset, dan Laporan ikut mati bersama bila `management-api` bermasalah | Diterima: ketiganya alat internal back-office, bukan operasional toko. Penarikan absensi tetap jalan di GitHub Actions |
 | `management-api` kehabisan RAM (512 MB) saat ZIP slip gaji dan tutup buku berjalan bersamaan | Pantau metrik memori Render; naik ke Standard hanya bila perlu |
-| Data Gaji + Aset rusak atau hilang saat pindah database | `pg_dump` lama disimpan, DB lama tidak dihapus sampai semua halaman lolos uji, pindah di luar jam gajian dan finalisasi |
-| Data hilang di Supabase Free | Supabase Pro, atau `pg_dump` malam dan uji restore bulanan |
+| Data Gaji + Aset rusak atau hilang saat pindah database | File dump disimpan di luar Supabase; DB lama tidak dihapus sampai gajian 10 Des selesai; target pindah 4 Des supaya ada waktu kembali |
+| Penarikan absensi harian tetap menulis ke database lama | Ganti `DATABASE_URL` di secret GitHub Actions bersamaan dengan Render |
+| Data hilang di Supabase Free | Project kasir masih Free; naik ke Pro sebelum data gaji dipindah |
 | Ledger stok diubah langsung | Append-only ditegakkan di level database |
-| Internet toko putus saat transaksi | Kiosk sekarang butuh internet untuk QRIS; tentukan dulu apakah mode offline diperlukan (lihat keputusan terbuka) |
-| Data gaji terlihat oleh role yang salah | Pakai pola permission `absensi_2m`; laporan yang memuat gaji hanya untuk permission `gaji`. Admin POS jangan menampilkan rincian gaji selama masih satu akun bersama |
+| Internet toko putus saat transaksi | Mode offline untuk penjualan tunai (Fase 3) |
+| Transaksi offline terkirim dua kali atau hilang | Kunci unik per transaksi; uji putus internet jadi syarat Gate 2 |
+| Data gaji terlihat oleh role yang salah | Pakai pola permission `absensi_2m`; laporan yang memuat gaji hanya untuk permission `gaji`. Web admin kasir tidak menampilkan data gaji sama sekali; akun per cabang hanya melihat cabangnya sendiri |
 | Kepemilikan data SKU, harga, dan kontrak supplier dari sistem lama | Cek status kepemilikan dan kewajiban konsolidasi ke grup; persetujuan owner 2M |
 
-Keputusan yang masih terbuka:
+Keputusan yang sudah diambil:
 
-- [ ] BPJS bagian perusahaan dan THR: dicatat manual di kasir, ditambahkan ke `absensi_2m`, atau diabaikan dulu di laporan manajemen?
-- [ ] Pembagian gaji Hijriah ke bulan Masehi: pro-rata hari (usulan untuk MVP), atau per tanggal hadir?
-- [ ] Biaya divisi Pusat/OPERASIONAL: tetap di cabang semu "Umum" (usulan), atau dibagi ke toko dengan kunci tertentu?
-- [ ] Sumber biaya sewa: `expenses` kasir atau modul Aset (Tahap 9)?
-- [ ] Apakah divisi aset perlu riwayat bulan efektif supaya penyusutan aset yang pindah cabang tepat?
-- [ ] Project Supabase kasir sekarang Free atau Pro? Di region mana?
-- [ ] Kapan jendela waktu yang aman untuk memindah database absensi (di luar jam gajian dan finalisasi alokasi)?
-- [ ] Admin POS perlu login per orang juga (pola `absensi_2m`), atau cukup akun bersama selama tidak menampilkan gaji?
-- [ ] Apakah perlu PO formal (harga pesan vs harga terima, penerimaan parsial), atau cukup "barang masuk" yang sudah ada?
-- [ ] Laporan manajemen saja, atau juga pembukuan resmi (PPN, PPh)?
-- [ ] Apakah kasir perlu tetap bisa jualan saat internet putus (misalnya bayar tunai dicatat di perangkat lalu dikirim ulang dengan idempotency key)?
+- [x] Dua web service: kasir dan `management-api` (dari `absensi_2m`), satu project Supabase Pro.
+- [x] Gaji tetap per periode Hijriah, masuk ke laporan bulan Masehi saat gajian.
+- [x] BPJS dan THR: kategori disediakan di management, diisi manual, bisa dinonaktifkan.
+- [x] Biaya Pusat dan admin operasional masuk ke cabang "Umum", tidak dibagi ke toko.
+- [x] Sewa dicatat di modul Aset.
+- [x] Divisi aset disimpan dengan riwayat.
+- [x] Kasir masih Supabase Free dan belum jalan (menunggu QRIS); naik ke Pro sebelum data gaji pindah.
+- [x] Database Gaji + Aset dipindah minggu ini, sebelum gajian 10 Des 2026.
+- [x] PO formal diperlukan.
+- [x] Laporan untuk internal dulu, bukan pembukuan pajak.
+- [x] Mode offline diperlukan sebagai cadangan.
+- [x] Project Supabase kasir di region Singapore.
+- [x] PO diajukan kepala cabang, disetujui di management, jumlah aktual dicatat di cabang saat barang datang.
+- [x] Harga jual diatur per cabang oleh cabangnya masing-masing; management hanya melihat.
+- [x] Web admin dipakai kepala cabang, satu akun per cabang, dan hanya bisa membuka cabangnya sendiri.
+- [x] Kasir hanya memakai tampilan order dan cetak struk di kiosk, tanpa akun web admin.
+- [x] Super admin pindah ke web management. Pekerjaan yang berlaku untuk semua cabang (katalog produk, persetujuan PO, laporan semua cabang) ada di management.
+- [x] Barang masuk hanya lewat PO; barang masuk tanpa PO tidak diizinkan.
+- [x] Pindah stok antar cabang diadakan, ditengahi pusat: cabang meminta ke pusat, pusat memerintahkan cabang pengirim, cabang pengirim mengonfirmasi.
+- [x] PO: pusat menentukan jumlah yang disetujui, barang boleh datang bertahap, supplier dicatat, ada tanda mendesak dengan notifikasi.
+- [x] Barang rusak di PO: bisa dikembalikan ke supplier (retur, tidak dibayar) atau diterima rusak (dibayar, jadi susut), dua-duanya tercatat lengkap.
+- [x] Harga beli di PO: perkiraan diisi saat mengajukan, dikoreksi dengan harga nota saat barang datang; harga nota yang menjadi modal.
+- [x] Supplier di PO: cabang mengusulkan, pusat boleh mengganti saat menyetujui, dan perkiraan harga ikut diperbarui.
+- [x] Pindah stok: cabang pengirim boleh mengonfirmasi jumlah lebih kecil, atau menolak, dengan alasan.
+- [x] Koreksi stok dan opname, retur, dan biaya operasional cabang tetap di web admin.
+
+Semua pertanyaan terbuka sudah dijawab. Penjelasan bahasa sehari-hari dan jawabannya ada di [catatan pertanyaan terbuka](catatan-pertanyaan-terbuka.md).
