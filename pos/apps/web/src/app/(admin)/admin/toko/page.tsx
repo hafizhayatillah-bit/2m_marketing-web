@@ -8,11 +8,11 @@ import { rp } from '@/lib/fmt';
 import { useSession } from '@/lib/session';
 import { FormDrawer, H3, IconBtn, Msg, PageTitle, Switch } from '@/components/ui';
 
-interface StoreCfg { online: boolean; kiosk: boolean; ambil: boolean; antar: boolean; jam: string; minOrder: number; akses: 'Semua' | 'Hanya terdaftar' }
+interface StoreCfg { online: boolean; kiosk: boolean; swalayan: boolean; ambil: boolean; antar: boolean; jam: string; minOrder: number; akses: 'Semua' | 'Hanya terdaftar' }
 interface Zone { id: string; branchId: string; name: string; fee: number; freeAbove: number }
 interface Banner { id: string; title: string; text: string; active: boolean }
 interface Pay { provider: 'manual' | 'midtrans' | 'xendit'; manualQrisUrl: string; midtrans: { env: 'sandbox' | 'production'; serverKey: string; clientKey: string; serverKeySet: boolean }; xendit: { secretKey: string; secretKeySet: boolean; callbackTokenSet: boolean }; webhooks: { midtrans: string; xendit: string } }
-const DEF: StoreCfg = { online: true, kiosk: true, ambil: true, antar: true, jam: '07.00–21.00', minOrder: 0, akses: 'Semua' };
+const DEF: StoreCfg = { online: true, kiosk: true, swalayan: false, ambil: true, antar: true, jam: '07.00–21.00', minOrder: 0, akses: 'Semua' };
 
 export default function PengaturanTokoPage() {
   const { me } = useSession();
@@ -49,7 +49,7 @@ export default function PengaturanTokoPage() {
   const testPay = async () => { setTest('Menguji…'); try { const r = await api<{ ok: boolean; message: string }>('/commerce/payment-config/test', { method: 'POST', json: { provider: pf.provider } }); setTest(`${r.ok ? '✓' : '✕'} ${r.message}`); } catch (e) { setTest(`✕ ${(e as Error).message}`); } };
   const zs = st.zones.filter((z) => z.branchId === cab);
   const sw = (k: keyof StoreCfg, l: string, t: string) => (
-    <div className="row between" style={{ padding: '8px 0', borderTop: '1px solid var(--line)' }}><span><b>{l}</b><br /><span className="hint">{t}</span></span><Switch checked={!!c[k]} onChange={(v) => setC({ [k]: v } as Partial<StoreCfg>, `${l} ${v ? 'aktif' : 'nonaktif'}`)} /></div>
+    <div className="row between" style={{ padding: '8px 0', borderTop: '1px solid var(--line)', flexWrap: 'nowrap' }}><span style={{ minWidth: 0 }}><b>{l}</b><br /><span className="hint">{t}</span></span><Switch checked={!!c[k]} onChange={(v) => setC({ [k]: v } as Partial<StoreCfg>, `${l} ${v ? 'aktif' : 'nonaktif'}`)} /></div>
   );
   const fld = (id: string, label: string, v: string, on: (v: string) => void, hint?: string, type = 'text') => (
     <div className="fld"><label className="lbl" htmlFor={id}>{label}</label><input id={id} className="inp" type={type} autoComplete="off" value={v} onChange={(e) => on(e.target.value)} />{hint && <span className="hint">{hint}</span>}</div>
@@ -108,6 +108,7 @@ export default function PengaturanTokoPage() {
         <H3 i={1}>{`Channel dan layanan · ${me.branches.find((b) => b.id === cab)?.name.replace('2M Sembako - ', '') ?? ''}`}</H3>
         {sw('online', 'Toko online (E-commerce)', 'Pembeli bisa memesan dan membayar dari HP')}
         {sw('kiosk', 'Kiosk self-order', 'Pelanggan pesan sendiri di layar kiosk toko')}
+        {me.role === 'SUPERADMIN' && sw('swalayan', 'Kiosk swalayan (tanpa petugas)', 'Kunci layar, offline, cetak struk, dan PIN staf. Hanya Superadmin.')}
         {sw('ambil', 'Ambil di toko', 'Pembeli mengambil pesanan yang sudah disiapkan')}
         {sw('antar', 'Antar ke alamat', 'Ongkos kirim mengikuti zona di bawah')}
         <div className="grid2" style={{ marginTop: 10 }}>

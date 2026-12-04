@@ -8,6 +8,7 @@ import { roundUp100, unitPriceFor, withBranchPrice } from '../master/pricing';
 import { invoiceNo, subtotalOf, totalWithRounding } from '../sales/sales-rules';
 import { canOrder, deliveryFee, hashCode, needsRefund, newPairCode, nearestBranch, pairAttempt, type OrderStatus, type PairLock, type PayState } from './commerce-rules';
 import { PaymentFactory } from './payment.provider';
+import { storeFor, type StoreCfg } from './store-rules';
 import { DEFAULT_LOCK_TTL_MIN } from '../stock/stock-rules';
 
 export interface OrderInput {
@@ -23,10 +24,8 @@ export interface OrderInput {
   zoneId?: string;
 }
 
-/** Pengaturan toko per cabang (Toko Online › Pengaturan Toko). */
-export interface StoreCfg { online: boolean; kiosk: boolean; ambil: boolean; antar: boolean; jam: string; minOrder: number; akses: 'Semua' | 'Hanya terdaftar' }
+export { DEFAULT_STORE, type StoreCfg } from './store-rules';
 export interface Zone { id: string; branchId: string; name: string; fee: number; freeAbove: number }
-export const DEFAULT_STORE: StoreCfg = { online: true, kiosk: true, ambil: true, antar: true, jam: '07.00–21.00', minOrder: 0, akses: 'Semua' };
 /** Tampilan katalog per produk (Toko Online › Katalog Online). Default: tampil di online & kiosk. */
 export interface CatItem { online?: boolean; kiosk?: boolean; title?: string; desc?: string }
 
@@ -43,7 +42,7 @@ export class CommerceService {
     const rows = await this.prisma.setting.findMany({ where: { key: { in: ['shop_delivery_flat', 'shop_free_delivery_above', 'shop_ecom_buffer', 'shop_enabled', 'shop_store', 'shop_banners'] } } });
     const m = new Map(rows.map((r) => [r.key, r.value]));
     const store = (m.get('shop_store') ?? {}) as { branches?: Record<string, StoreCfg>; zones?: Zone[] };
-    const cfg: StoreCfg = { ...DEFAULT_STORE, ...(branchId ? store.branches?.[branchId] : {}) };
+    const cfg: StoreCfg = storeFor(store, branchId);
     return {
       store: cfg,
       zones: (store.zones ?? []).filter((z) => !branchId || z.branchId === branchId),
@@ -152,7 +151,19 @@ export class CommerceService {
     const n = await this.prisma.kioskDevice.updateMany({ where: { id: dev.id, pairCodeHash: dev.pairCodeHash }, data: { pairCodeHash: null, pairExpiresAt: null, tokenHash: hashCode(token), pairedAt: new Date() } });
     if (n.count === 0) throw new BadRequestException('Kode sudah dipakai');
     const branch = await this.prisma.branch.findUniqueOrThrow({ where: { id: dev.branchId } });
-    return { token, deviceId: dev.id, deviceName: dev.name, branchId: branch.id, branchName: branch.name };
+    const { store } = await this.settings(branch.id);
+    return { token, deviceId: dev.id, deviceName: dev.name, branchId: branch.id, branchName: branch.name, swalayan: store.swalayan };
+  }
+
+  /** Mode kiosk untuk perangkat ini. Dibaca kiosk setiap dibuka, jadi perubahan sakelar tidak butuh pairing ulang. */
+  async kioskConfig(token: string | undefined) {
+    const dev = await this.deviceFromToken(token);
+    const [branch, { store }, app] = await Promise.all([
+      this.prisma.branch.findUniqueOrThrow({ where: { id: dev.branchId }, select: { name: true } }),
+      this.settings(dev.branchId),
+      this.prisma.setting.findUnique({ where: { key: 'app_name' } }),
+    ]);
+    return { swalayan: store.swalayan, branchName: branch.name, storeName: typeof app?.value === 'string' && app.value ? app.value : '2M Sembako' };
   }
 
   async deviceFromToken(token: string | undefined) {

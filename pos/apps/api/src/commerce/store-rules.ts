@@ -1,0 +1,41 @@
+import type { Role } from '../common/roles';
+
+/** Pengaturan toko per cabang (Toko Online › Pengaturan Toko). */
+export interface StoreCfg {
+  online: boolean;
+  kiosk: boolean;
+  /** Kiosk swalayan (tanpa petugas). Fitur kunci layar, offline, cetak struk, panel PIN mengikuti ini. */
+  swalayan: boolean;
+  ambil: boolean;
+  antar: boolean;
+  jam: string;
+  minOrder: number;
+  akses: 'Semua' | 'Hanya terdaftar';
+}
+export const DEFAULT_STORE: StoreCfg = { online: true, kiosk: true, swalayan: false, ambil: true, antar: true, jam: '07.00–21.00', minOrder: 0, akses: 'Semua' };
+
+type StoreJson = { branches?: Record<string, Partial<StoreCfg>> } | null | undefined;
+
+/** Setelan satu cabang, digabung dengan bawaan. `swalayan` hanya `true` kalau tersimpan persis `true`. */
+export function storeFor(store: unknown, branchId?: string): StoreCfg {
+  const saved = branchId ? ((store as StoreJson)?.branches?.[branchId] ?? {}) : {};
+  return { ...DEFAULT_STORE, ...saved, swalayan: saved.swalayan === true };
+}
+
+export interface SwalayanChange { branchId: string; from: boolean; to: boolean }
+
+/** Cabang yang nilai `swalayan`-nya berubah antara setelan lama dan baru. */
+export function swalayanChanges(prev: unknown, next: unknown): SwalayanChange[] {
+  const ids = new Set([...Object.keys((prev as StoreJson)?.branches ?? {}), ...Object.keys((next as StoreJson)?.branches ?? {})]);
+  const out: SwalayanChange[] = [];
+  for (const id of ids) {
+    const from = storeFor(prev, id).swalayan, to = storeFor(next, id).swalayan;
+    if (from !== to) out.push({ branchId: id, from, to });
+  }
+  return out;
+}
+
+/** Hanya Superadmin yang boleh menyalakan/mematikan kiosk swalayan. */
+export function canChangeSwalayan(role: Role): boolean {
+  return role === 'SUPERADMIN';
+}

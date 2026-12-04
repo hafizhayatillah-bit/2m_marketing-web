@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Ip, Module, OnModuleDestroy, OnModuleInit, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ForbiddenException, Controller, Get, Headers, HttpCode, Ip, Module, OnModuleDestroy, OnModuleInit, Param, Patch, Post, Query } from '@nestjs/common';
 import QRCode from 'qrcode';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
@@ -9,6 +9,7 @@ import { StockModule } from '../stock/stock.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { CommerceService } from './commerce.service';
 import { PaymentFactory } from './payment.provider';
+import { canChangeSwalayan, swalayanChanges } from './store-rules';
 
 const id = z.string().min(1);
 const line = z.object({ productId: id, unitName: z.string().min(1), qty: z.number().int().positive().max(9999) });
@@ -39,6 +40,8 @@ export class KioskController {
   constructor(private readonly c: CommerceService) {}
   @Throttle({ default: { limit: 30, ttl: 60_000 } }) @Post('pair') @HttpCode(200)
   pair(@Ip() ip: string, @Body(new ZodPipe(pairSchema)) b: z.infer<typeof pairSchema>) { return this.c.pair(ip, b.code); }
+  /** Mode kiosk cabang perangkat ini: `{ swalayan, branchName, storeName }`. */
+  @Get('config') config(@Headers('x-kiosk-token') t: string) { return this.c.kioskConfig(t); }
   @Get('catalog') async catalog(@Headers('x-kiosk-token') t: string, @Query('q') q?: string) { const d = await this.c.deviceFromToken(t); return this.c.catalog(d.branchId, 'KIOSK', q); }
   @Post('orders') async order(@Headers('x-kiosk-token') t: string, @Body(new ZodPipe(kioskOrder)) b: z.infer<typeof kioskOrder>) {
     const d = await this.c.deviceFromToken(t);
@@ -143,11 +146,16 @@ export class CommerceAdminController {
     const m = new Map(rows.map((r) => [r.key, r.value]));
     return { store: m.get('shop_store') ?? { branches: {}, zones: [] }, banners: m.get('shop_banners') ?? [] };
   }
-  @Roles('SUPERADMIN') @Patch('store') async storeSave(@Body() b: { store?: unknown; banners?: unknown }) {
+  @Roles('SUPERADMIN') @Patch('store') async storeSave(@CurrentUser() u: SessionUser, @Body() b: { store?: unknown; banners?: unknown }) {
+    // Sakelar kiosk swalayan: dicek di server (bukan cuma disembunyikan di UI) dan dicatat di audit log.
+    const prev = b.store === undefined ? undefined : (await this.prisma.setting.findUnique({ where: { key: 'shop_store' } }))?.value;
+    const changes = b.store === undefined ? [] : swalayanChanges(prev, b.store);
+    if (changes.length && !canChangeSwalayan(u.role)) throw new ForbiddenException('Hanya Superadmin yang boleh mengubah kiosk swalayan');
     for (const [key, value, label] of [['shop_store', b.store, 'Toko per cabang'], ['shop_banners', b.banners, 'Banner promo']] as const) {
       if (value === undefined) continue;
       await this.prisma.setting.upsert({ where: { key }, update: { value: value as never }, create: { key, label, group: 'Sistem', type: 'json', value: value as never, description: 'Diatur dari Pengaturan Toko.' } });
     }
+    for (const ch of changes) await this.prisma.auditLog.create({ data: { action: 'kiosk.swalayan', userId: u.id, branchId: ch.branchId, entity: 'Branch', entityId: ch.branchId, data: { from: ch.from, to: ch.to } as never } }).catch(() => undefined);
     return this.storeCfg();
   }
 

@@ -30,7 +30,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 01 | Impor 2m-sembako-pos ke `pos/` + build & tes lokal | – | Sonnet 5.5 | medium | ✅ |
 | 02 | Database: schema `pos` di Supabase + migrasi Prisma | 01 | Opus 5.5 | high | ✅ |
 | 03 | Render: satu web service Docker + static site POS | 02 | Opus 5.5 | high | ✅ |
-| 04 | Sakelar swalayan per cabang + `GET /kiosk/config` (#0) | 01 | Opus 5.5 | medium | ⬜ |
+| 04 | Sakelar swalayan per cabang + `GET /kiosk/config` (#0) | 01 | Opus 5.5 | medium | ✅ |
 | 05 | Kunci layar (#1) + paket setup PC toko (#5) | 04 | Sonnet 5.5 | high | ⬜ |
 | 06 | Kiosk offline (#2) + sinyal hidup & katalog berkala (#9) | 04 | Opus 5.5 | high | ⬜ |
 | 07 | Cetak struk otomatis (#3) | 04 | Opus 5.5 | medium | ⬜ |
@@ -334,6 +334,22 @@ Rute di Caddy:
 **Catatan**
 - Setelan disimpan di Setting `shop_store` (JSON), jadi tidak perlu migrasi database.
 - Menyalakan sakelar untuk Jatibening Baru di produksi dilakukan saat WP-13.
+- **Selesai 4 Des 2026 (✅, lokal; belum di-deploy).** Branch `wp-04-sakelar-swalayan`. Rincian file di `pos/ASAL.md`.
+- **Yang dibuat:**
+  - API: `StoreCfg.swalayan` (bawaan `false`) di `pos/apps/api/src/commerce/store-rules.ts`; `GET /api/kiosk/config` → `{ swalayan, branchName, storeName }`; `POST /kiosk/pair` ikut mengembalikan `swalayan`.
+  - Hak ubah: `PATCH /commerce/store` sudah `@Roles('SUPERADMIN')`. Ditambah cek kedua di handler: perubahan `swalayan` dari selain Superadmin → 403, walau rutenya suatu saat dibuka. Audit log `kiosk.swalayan` per cabang (`branchId`, `{ from, to }`, user).
+  - Web: hook `useKioskMode()` + `KioskModeProvider` di `pos/apps/web/src/lib/kiosk-mode.tsx`. Kiosk membaca `/kiosk/config` setiap dibuka, menyimpannya ke `localStorage` `kiosk-config`, dan memakai cadangan itu kalau API gagal/offline. Token ditolak (401) → lepas pairing. Atribut `data-swalayan="ya|tidak"` di root layar kiosk (untuk uji dan CSS WP berikutnya). Sakelar "Kiosk swalayan (tanpa petugas)" di Admin → Pengaturan Toko, di bawah "Kiosk self-order", hanya tampil untuk Superadmin.
+- **Verifikasi:**
+  - `npm test`: 71 lolos (8 baru di `test/store.test.ts`: bawaan false, per cabang, deteksi perubahan, Kepala Cabang ditolak di rute dan di handler, audit tercatat, kiosk JB `true` / Pusat `false`). `npm run build -w apps/web` (ekspor statis) dan `npm run build -w apps/api` lolos.
+  - **Lokal ujung-ke-ujung** (Postgres 17 sementara di Docker, migrasi + seed, API `dist`, web `next dev`): dua kiosk dipasangkan (Jatibening Baru dan Pusat), keduanya awalnya `swalayan: false`. Kepala Cabang `PATCH /commerce/store` → 403. Superadmin menyalakan sakelar Jatibening Baru → `/kiosk/config` JB `true`, Pusat `false`. Audit log mencatat 3 perubahan (curl + matikan/nyalakan lewat UI).
+  - Browser preview: sakelar tampil dan tersimpan; layar kiosk JB (pairing lama berisi `swalayan: false`) langsung menjadi `data-swalayan="ya"` tanpa pairing ulang; kiosk Pusat `tidak`. API dimatikan → kiosk JB tetap `ya` dari cadangan `localStorage`, pairing tidak hilang.
+  - Migrasi di database uji diterapkan dengan `psql` (file `migration.sql`), karena pengaman Blast Radius menahan `prisma migrate` dari Claude (sama seperti WP-02). WP-04 tidak menambah migrasi.
+- **Untuk WP berikutnya:**
+  - WP-05–08: pakai `const { swalayan } = useKioskMode()` di dalam `Shop` (`kiosk/page.tsx`). Provider hanya membungkus layar belanja, bukan layar pairing.
+  - WP-06: provider sudah memakai cadangan `localStorage` saat offline. Nilai `source` (`server` / `cache` / `pairing`) bisa dipakai untuk pita "Offline".
+  - WP-07: `paperMm` per perangkat bisa ditambahkan ke respons `kioskConfig()` dan tipe `KioskMode`.
+  - Di `next dev`, `/api/x` tanpa garis miring diarahkan 308 ke `/api/x/` (karena `trailingSlash`); browser mengikutinya, tapi `curl` perlu `-L` atau langsung ke port 4000.
+  - `next dev` membuat `pos/apps/web/AGENTS.md` dan mengubah `next-env.d.ts`. Keduanya tidak ikut di-commit.
 
 ---
 

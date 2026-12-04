@@ -3,12 +3,13 @@ import { ProdImg } from '@/components/prod-img';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { rp } from '@/lib/fmt';
+import { clearKioskConfig, KioskModeProvider, saveKioskConfig, useKioskMode } from '@/lib/kiosk-mode';
 
 interface Unit { unitName: string; conversion: number; price: number; available: number }
 interface Prod { id: string; code: string; name: string; img?: string | null; category: string; units: Unit[] }
 interface CartLine { productId: string; name: string; img?: string | null; unit: Unit; qty: number }
 interface Order { number: string; status: string; total: number; payment: { status: string; qrUrl: string | null; provider: string } | null; expiresAt: string }
-interface Pairing { token: string; deviceName: string; branchName: string }
+interface Pairing { token: string; deviceName: string; branchName: string; swalayan?: boolean }
 
 const KEY = 'kiosk-pairing';
 const IDLE_MS = 90_000;
@@ -35,8 +36,13 @@ export default function KioskPage() {
     setReady(true);
   }, []);
   if (!ready) return null;
-  if (!pair) return <PairScreen onDone={(p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* abaikan */ } setPair(p); }} />;
-  return <Shop pair={pair} onUnpair={() => { try { localStorage.removeItem(KEY); } catch { /* abaikan */ } setPair(null); }} />;
+  const unpair = () => { try { localStorage.removeItem(KEY); } catch { /* abaikan */ } clearKioskConfig(); setPair(null); };
+  if (!pair) return <PairScreen onDone={(p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* abaikan */ } saveKioskConfig({ swalayan: p.swalayan === true, branchName: p.branchName, storeName: '2M Sembako' }); setPair(p); }} />;
+  return (
+    <KioskModeProvider token={pair.token} initial={{ swalayan: pair.swalayan === true, branchName: pair.branchName, storeName: '2M Sembako' }} onUnauthorized={unpair}>
+      <Shop pair={pair} onUnpair={unpair} />
+    </KioskModeProvider>
+  );
 }
 
 function PairScreen({ onDone }: { onDone: (p: Pairing) => void }) {
@@ -71,6 +77,7 @@ function PairScreen({ onDone }: { onDone: (p: Pairing) => void }) {
 }
 
 function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
+  const mode = useKioskMode();
   const [prods, setProds] = useState<Prod[]>([]);
   const [cat, setCat] = useState('Semua');
   const [q, setQ] = useState('');
@@ -156,11 +163,11 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
   const qtyOf = (id: string) => cart.filter((l) => l.productId === id).reduce((s, l) => s + l.qty, 0);
   const n = cart.reduce((a, l) => a + l.qty, 0);
   return (
-    <div className="k2" onPointerDown={touch}>
+    <div className="k2" data-swalayan={mode.swalayan ? 'ya' : 'tidak'} onPointerDown={touch}>
       <div className="k2l">
         <header className="k2h">
           <img src="/logo-2m.png" width={56} height={56} style={{ borderRadius: 10 }} alt="Logo 2M Sembako" />
-          <div style={{ minWidth: 0 }}><h1>Belanja sendiri, bayar QRIS</h1><p>2M Sembako {pair.branchName.replace('2M Sembako - ', '')} · ambil barang di meja pengambilan</p></div>
+          <div style={{ minWidth: 0 }}><h1>Belanja sendiri, bayar QRIS</h1><p>2M Sembako {(mode.branchName || pair.branchName).replace('2M Sembako - ', '')} · ambil barang di meja pengambilan</p></div>
           <input className="shopsearch" style={{ marginLeft: 'auto', maxWidth: 260, flex: '0 1 260px', padding: '0 16px' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari barang…" aria-label="Cari barang" />
           <button className="k2x" aria-label="Lepas pairing (tekan 7 kali)" onClick={() => { taps.current += 1; if (taps.current >= 7) { taps.current = 0; if (window.confirm('Lepas pairing perangkat ini?')) onUnpair(); } }}>⚙</button>
         </header>
