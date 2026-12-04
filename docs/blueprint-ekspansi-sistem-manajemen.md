@@ -93,7 +93,7 @@ Satu project Supabase, tiga skema:
 
 Karena Gaji, Aset, dan Laporan ada di aplikasi dan database yang sama, integrasinya cukup lewat query SQL.
 
-Management **melihat** data kasir dengan membaca database langsung (stok, receipt, laba semua cabang). Sebaliknya, pekerjaan management yang **mengubah** data kasir (persetujuan PO, perintah pindah stok, katalog produk, daftar supplier) dikirim ke endpoint `kasir-api` dengan token service. Dengan begitu aturan stok dan harga tetap dijaga di satu tempat, yaitu kasir. Panggilan API antar service hanya untuk pekerjaan seperti ini, jumlahnya sedikit.
+Management **melihat** data kasir dengan membaca database langsung (stok, receipt, laba semua cabang). Sebaliknya, pekerjaan management yang **mengubah** data kasir (persetujuan PO, persetujuan pindah stok, penyesuaian stok, katalog produk, harga per cabang, daftar supplier) dikirim ke endpoint `kasir-api` dengan token service. Dengan begitu aturan stok dan harga tetap dijaga di satu tempat, yaitu kasir. Panggilan API antar service hanya untuk pekerjaan seperti ini, jumlahnya sedikit.
 
 Modul Laporan ditulis mengikuti aturan kerja `absensi_2m`: raw SQL dengan psycopg, migrasi `.sql` aditif yang dijalankan owner, tanpa dependency runtime baru, satu tahap satu branch, dan setiap route wajib lolos `test_route_guard.py`.
 
@@ -251,14 +251,15 @@ Gate 1: untuk satu cabang selama satu bulan penuh, laba dari laporan cocok denga
 
   Daftar supplier disimpan sebagai data tersendiri, dikelola pusat dari management.
 
-  **Barang masuk hanya lewat PO (diputuskan).** Tidak ada lagi barang masuk manual tanpa PO. Di kode kasir sekarang ada dua jalan yang harus ditutup: form "barang masuk" di admin POS (`POST /stock/in`) dan stok awal saat produk ditambahkan ke cabang (`initial_qty`). Koreksi stok dan opname tetap boleh untuk membetulkan selisih hitungan, tapi wajib diberi alasan, dan koreksi yang menambah stok ditandai di laporan management supaya tidak dipakai sebagai jalan pintas barang masuk. Data PO milik kasir (skema `public`). Persetujuan dari management dikirim lewat endpoint `kasir-api` dengan token service, bukan dengan menulis langsung ke database, karena role `management-api` hanya bisa membaca skema kasir.
-- **Pindah stok antar cabang, ditengahi pusat (diputuskan):**
-  1. **Permintaan.** Cabang yang butuh barang mengajukan permintaan ke pusat (bukan langsung ke cabang lain).
-  2. **Perintah kirim.** Pusat, dari management, menentukan cabang mana yang mengirim dan berapa jumlahnya.
-  3. **Konfirmasi pengirim.** Cabang pengirim mengonfirmasi perintah itu, lalu mencatat barang yang dikirim; stoknya berkurang. Bila stok fisiknya kurang, cabang pengirim boleh mengonfirmasi **jumlah lebih kecil** dengan alasan (misalnya "hanya bisa kirim 6, stok fisik kurang"), atau menolak dengan alasan. Pusat melihat kekurangannya dan bisa membuat perintah tambahan ke cabang lain.
+  **Barang masuk: lewat PO, penyesuaian stok hanya oleh pusat (diputuskan 4 Des, mengikuti 2m-sembako-pos).** Barang dari supplier masuk lewat PO. Kepala cabang tidak bisa menambah stok sendiri di luar PO. Perubahan stok di luar PO (penyesuaian manual, penyesuaian massal, import stok dari Excel, dan finalisasi opname) hanya boleh dilakukan pusat (Superadmin), dengan alasan, dan tercatat di audit log. Kepala cabang dan kasir hanya mengisi hitungan opname. Di kasir FastAPI sekarang, form "barang masuk" (`POST /stock/in`) dan stok awal saat produk ditambahkan (`initial_qty`) dipindah menjadi hak pusat saja. Data PO milik kasir (skema `public`). Persetujuan dari management dikirim lewat endpoint `kasir-api` dengan token service, bukan dengan menulis langsung ke database, karena role `management-api` hanya bisa membaca skema kasir.
+- **Pindah stok antar cabang (diputuskan 4 Des):**
+  1. **Ajuan.** Cabang yang butuh barang mengajukan pindah stok dan memilih sendiri cabang asalnya, seperti di 2m-sembako-pos. Langkah "pusat menunjuk cabang pengirim" dihapus.
+  2. **Persetujuan.** Pusat menyetujui atau menolak dengan alasan. Persetujuan **tidak** langsung mengurangi stok cabang pengirim.
+  3. **Konfirmasi pengirim.** Cabang pengirim mengonfirmasi, lalu mencatat barang yang dikirim; stoknya baru berkurang saat itu. Bila stok fisiknya kurang, cabang pengirim boleh mengonfirmasi **jumlah lebih kecil** dengan alasan (misalnya "hanya bisa kirim 6, stok fisik kurang"), atau menolak dengan alasan.
   4. **Penerimaan.** Cabang penerima mencatat jumlah aktual yang diterima; stoknya bertambah. Selisih (misalnya rusak di jalan) dicatat dengan alasan dan menjadi susut.
 
-  Setiap langkah tercatat siapa dan kapan, jadi selalu jelas posisi barang: diminta, diperintahkan, dikirim, atau diterima. Barang dinilai dengan modal cabang pengirim, lalu digabung ke modal rata-rata cabang penerima. Pindah stok bukan penjualan dan bukan susut, jadi tidak mengubah laba gabungan; laba per cabang tetap benar karena modalnya ikut pindah. Perlu tipe movement baru (`transfer_out`, `transfer_in`).
+  Pindah stok **hanya lewat alur ini**. "PO antar cabang" (jalur kedua di 2m-sembako-pos yang memindah stok tanpa konfirmasi pengirim) tidak dipakai. Setiap langkah tercatat siapa dan kapan, jadi selalu jelas posisi barang: diajukan, disetujui, dikirim, atau diterima. Barang dinilai dengan modal cabang pengirim, lalu digabung ke modal rata-rata cabang penerima. Pindah stok bukan penjualan dan bukan susut, jadi tidak mengubah laba gabungan; laba per cabang tetap benar karena modalnya ikut pindah. Perlu tipe movement baru (`transfer_out`, `transfer_in`).
+- **Harga jual per cabang (diputuskan 4 Des, mengikuti 2m-sembako-pos):** ada harga standar pusat, dan harga khusus per cabang bila perlu (kosong berarti ikut harga standar). Harga khusus cabang diatur pusat (Superadmin) dari management, bukan oleh kepala cabang.
 - **Mode offline sebagai cadangan (diputuskan perlu):** saat internet mati, staf tetap bisa mencatat penjualan tunai di perangkat. Transaksi disimpan di perangkat dan dikirim otomatis saat internet kembali, memakai kunci unik per transaksi supaya tidak tercatat dua kali. QRIS tidak bisa offline. Stok dipotong saat transaksi terkirim ke server, sehingga stok bisa minus sementara; ini sudah diizinkan (`branch_stock.qty` boleh negatif).
 
 Gate 2: selama dua minggu di cabang percontohan, stok akhir sistem cocok dengan opname, rekonsiliasi kas harian (QRIS masuk + tunai vs omzet) cocok, dan satu uji putus internet berhasil tanpa transaksi dobel atau hilang.
@@ -314,8 +315,10 @@ Keputusan yang sudah diambil:
 - [x] Web admin dipakai kepala cabang, satu akun per cabang, dan hanya bisa membuka cabangnya sendiri.
 - [x] Kasir hanya memakai tampilan order dan cetak struk di kiosk, tanpa akun web admin.
 - [x] Super admin pindah ke web management. Pekerjaan yang berlaku untuk semua cabang (katalog produk, persetujuan PO, laporan semua cabang) ada di management.
-- [x] Barang masuk hanya lewat PO; barang masuk tanpa PO tidak diizinkan.
-- [x] Pindah stok antar cabang diadakan, ditengahi pusat: cabang meminta ke pusat, pusat memerintahkan cabang pengirim, cabang pengirim mengonfirmasi.
+- [x] Barang masuk lewat PO; perubahan stok di luar PO (penyesuaian, import Excel, finalisasi opname) hanya oleh pusat, dengan alasan dan audit log (mengikuti 2m-sembako-pos, 4 Des).
+- [x] Pindah stok antar cabang: cabang penerima mengajukan dan memilih cabang asal, pusat menyetujui, cabang pengirim mengonfirmasi lalu mengirim (4 Des; langkah pusat menunjuk pengirim dihapus).
+- [x] "PO antar cabang" tidak dipakai; pindah stok hanya lewat satu alur.
+- [x] Harga jual per cabang diatur pusat: harga standar plus harga khusus cabang (mengikuti 2m-sembako-pos, 4 Des).
 - [x] PO: pusat menentukan jumlah yang disetujui, barang boleh datang bertahap, supplier dicatat, ada tanda mendesak dengan notifikasi.
 - [x] Barang rusak di PO: bisa dikembalikan ke supplier (retur, tidak dibayar) atau diterima rusak (dibayar, jadi susut), dua-duanya tercatat lengkap.
 - [x] Harga beli di PO: perkiraan diisi saat mengajukan, dikoreksi dengan harga nota saat barang datang; harga nota yang menjadi modal.
