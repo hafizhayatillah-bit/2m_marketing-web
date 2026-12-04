@@ -41,9 +41,11 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | high | ✅ |
 | 13 | Peralihan Jatibening Baru (runbook + hari H) | 12 | Sonnet 5.5 | medium | ✅ |
 | 14 | Pensiunkan kiosk-web, admin-pos-web, kode FastAPI kasir | 13 | Opus 5.5 | medium | ✅ |
-| 15 | Revisi dokumen blueprint & README | 14 | Sonnet 5.5 | medium | ⬜ |
+| 15 | Revisi dokumen blueprint & README | 14 | Sonnet 5.5 | medium | ✅ |
 
 Status: ⬜ belum · 🟨 sedang / sebagian · ✅ selesai · ⛔ terhambat (lihat catatan di WP).
+
+**Semua WP (01–15) selesai per 5 Des 2026.** Yang tersisa hanya bagian **Maintenance** (uji di perangkat toko dan peralihan Jatibening Baru) dan pekerjaan "nanti" di Catatan WP-14.
 
 **WP-03 diulang (4 Des):** percobaan pertama memakai 2 web service baru. Itu bertentangan dengan keputusan #6, jadi susunannya diganti. Versi baru (satu container + static site) **selesai dan live 4 Des**. POS: `https://twom-pos-web.onrender.com`.
 
@@ -882,6 +884,15 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 4. Tandai `plan.md` selesai.
 
 **Selesai jika:** tidak ada dokumen yang masih menyuruh memakai `kiosk-web`, `admin-pos-web`, atau web2m-kiosk tanpa tanda usang.
+
+**Catatan**
+- **Selesai 5 Des 2026 (✅).** Branch `wp-15-revisi-dokumen`. Hanya dokumen; tidak ada perubahan di `pos/` (jadi `pos/ASAL.md` tidak diubah), `app/`, atau Render.
+- **README root dibuat baru** (`README.md`): sebelumnya tidak ada. Isinya struktur repo (termasuk status dinonaktifkan), susunan Render (#6), pengaman #1–#5 (#11), rencana mundur ke runtime Python, cara jalan lokal (website, POS, `docker/uji-lokal.sh` untuk container gabungan), tabel dokumen, dan tautan ke `docs/deploy-pos-render.md`.
+- **Blueprint** (`docs/blueprint-ekspansi-sistem-manajemen.md`): kotak "Revisi 5 Des" di atas dengan tabel pemetaan kasir lama → 2m-sembako-pos, plus tanda **[Tidak berlaku]** / **[Revisi]** di baris yang bergantung pada kasir FastAPI (kondisi sekarang, arsitektur, biaya, Fase 0/1/3). Teks asli tidak dihapus. Bagian kontrak data dan aturan hitung laba masih memakai nama tabel kasir lama (`orders`, `stock_movements`, …); dipetakan ke tabel Prisma saat `management-api` dibangun (proyek terpisah, keputusan #12).
+- **Catatan pertanyaan terbuka:** kotak revisi, dan jawaban 8 (kasir Supabase Free) dicoret karena tidak berlaku.
+- **`port-kiosk-web-ke-web2m-kiosk.md`:** ditandai **USANG**. **`tambahan-kiosk-2m-sembako-pos.md`:** semua #0–#12 ditandai ✅ beserta nomor WP-nya; daftar pertanyaan manager ditandai ditutup.
+- Dicek dengan `grep`: sisa `kiosk-web`/`admin-pos-web`/`web2m-kiosk` di `docs/` hanya di dokumen yang sudah ditandai usang/revisi, runbook (menyebut kiosk lama sudah tidak dipakai), dan `pos/ASAL.md` (asal salinan).
+- Tidak diubah: `docs/2M-Sembako-Trello-Board (3).md` (tidak menyebut sistem lama). `render.yaml` dan `Dockerfile` tetap menyebut `kiosk-web/dist` dan `admin-pos-web/dist` sesuai keputusan WP-14.
 
 ---
 

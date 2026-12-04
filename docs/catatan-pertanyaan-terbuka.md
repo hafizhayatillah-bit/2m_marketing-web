@@ -1,6 +1,9 @@
 # Catatan pertanyaan terbuka: Sistem Manajemen 2M Sembako
 
-Pendamping [blueprint](blueprint-ekspansi-sistem-manajemen.md). Setiap pertanyaan dijelaskan dengan bahasa sehari-hari. Setelah dijawab, keputusannya dipindah ke blueprint.
+Pendamping [blueprint](blueprint-ekspansi-sistem-manajemen.md).
+
+> **Revisi 5 Des 2026 (WP-15):** kasir sekarang 2m-sembako-pos (`pos/`, schema `pos`), bukan kasir FastAPI (`kasir-api`, schema `public`). Jawaban di bawah soal alur bisnis (PO, pindah stok, peran, gaji, aset) tetap berlaku; yang menyebut "web admin kasir" atau "kiosk" kini berarti back office dan kiosk 2m-sembako-pos. Jawaban 8 (paket database kasir Free) sudah **tidak berlaku**: POS memakai schema `pos` di project Supabase yang sama dengan website. Lihat kotak revisi di blueprint.
+ Setiap pertanyaan dijelaskan dengan bahasa sehari-hari. Setelah dijawab, keputusannya dipindah ke blueprint.
 
 ## Sudah dijawab (1 Des 2026)
 
@@ -14,7 +17,7 @@ Pendamping [blueprint](blueprint-ekspansi-sistem-manajemen.md). Setiap pertanyaa
 | 6 (PO) | Alur PO | Kepala cabang mengajukan barang dan jumlahnya, pusat menyetujui di management, PO masuk daftar tunggu cabang, jumlah aktual dicatat cabang saat barang datang (misalnya ajuan 10, aktual 7, 3 rusak), riwayat tersimpan |
 | 6 (harga) | Siapa mengatur harga jual | ~~Tiap cabang mengatur harganya sendiri~~ Diubah 4 Des: harga per cabang diatur pusat (mengikuti 2m-sembako-pos) |
 | 7 | Siapa memakai web admin | Kepala cabang, satu akun per cabang |
-| 8 | Paket database kasir | Masih Free, kasir belum jalan karena menunggu QRIS |
+| 8 | Paket database kasir | ~~Masih Free, kasir belum jalan karena menunggu QRIS~~ **Tidak berlaku (WP-15):** POS memakai schema `pos` di Supabase yang sama dengan website |
 | 8b | Region database kasir | Singapore |
 | 9 | Waktu pindah database gaji dan aset | Pekan ini, sebelum gajian 10 Des |
 | 10 | PO lengkap | Perlu |
