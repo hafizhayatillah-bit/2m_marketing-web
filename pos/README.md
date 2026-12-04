@@ -77,14 +77,48 @@ Butuh Node.js 24+ (disarankan 26 LTS), PostgreSQL 17, Redis 7.
 ```powershell
 npm install
 copy .env.example .env
-npm run db:push
+npm run db:deploy   # terapkan migrasi (apps/api/prisma/migrations)
 npm run db:seed
 npm run dev:api     # terminal 1
 npm run dev:web     # terminal 2
 npm test            # tes logika backend
 ```
 
-## Catatan Fase 0
+Mengubah skema: edit `apps/api/prisma/schema.prisma`, lalu `npm run db:migrate -- --name <nama>` ke Postgres **lokal**. Commit folder migrasi baru di `apps/api/prisma/migrations/`. Jangan pakai `prisma db push` lagi.
 
-- Skema database disinkronkan dengan `prisma db push`. Mulai Fase 1 diganti migrasi (`prisma migrate`) supaya perubahan skema tercatat.
-- Belum ada `package-lock.json`; dibuat otomatis saat `npm install` pertama. Simpan file itu di repository.
+Kalau volume Docker lama dibuat dengan `db push` (sebelum WP-02), `migrate deploy` menolak karena database tidak kosong. Hapus dulu dengan `docker compose down -v`.
+
+## Database (Supabase, schema `pos`)
+
+POS memakai Supabase yang sama dengan website marketing, tapi semua tabelnya ada di schema Postgres **`pos`**. Tabel website tetap di `public` dan tidak disentuh.
+
+**Format `DATABASE_URL` produksi** (Supabase → Connect → **Session pooler**, port 5432):
+
+```
+postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?schema=pos&connection_limit=4&sslmode=require
+```
+
+| Parameter | Arti |
+| --- | --- |
+| `schema=pos` | Wajib. `prisma migrate` membuat tabel di schema ini. API memakai schema ini dan mengatur `search_path` setiap koneksi (`apps/api/src/prisma/pg-adapter.ts`). |
+| `connection_limit=4` | Ukuran pool koneksi API (bawaan 4 kalau tidak diisi). |
+| `sslmode=require` | Koneksi terenkripsi tanpa verifikasi sertifikat, sama seperti website. |
+
+- **Pakai Session pooler (port 5432), bukan Transaction pooler (port 6543).** `search_path` diatur per koneksi, jadi butuh mode sesi. Karena itu juga tidak perlu `pgbouncer=true`. Website (`app/database.py`) juga memakai Session pooler.
+- Prisma 7 memakai driver adapter `pg`. Parameter `schema` dan `connection_limit` tidak dibaca oleh `pg`, jadi diterjemahkan di `pg-adapter.ts`.
+
+**Batas koneksi.** Website: `pool_size=5` + `max_overflow=2`, jadi maksimal **7**. POS: maksimal **4** per instance. Saat start, `migrate deploy` dan seed masing-masing memakai 1 koneksi sebentar. Saat Render deploy ulang POS, instance lama dan baru bisa hidup bersamaan sebentar (4 + 4). Puncak terburuk sekitar 15 koneksi. Biasanya jauh di bawah itu, karena pool hanya membuka koneksi saat dibutuhkan. Bandingkan dengan **Pool Size** di Supabase → Database → Settings → Connection pooling, dan pantau di Database → Connections. Kalau mepet, turunkan ke `connection_limit=3`.
+
+**Sekali saja, sebelum deploy pertama:** jalankan di Supabase → SQL Editor:
+
+```sql
+create schema if not exists pos;
+```
+
+Jangan tambahkan `pos` ke **Exposed schemas** (Settings → API), supaya tabel POS tidak bisa dibaca lewat API publik Supabase.
+
+**Saat API start** (`apps/api/Dockerfile`): `prisma migrate deploy` (hanya migrasi yang belum jalan) → seed → API. Seed aman diulang. Cabang, izin aksi, dan pengaturan hanya dibuat kalau belum ada. Password user, izin yang sudah diubah, dan nilai pengaturan tidak ditimpa. Produksi: `SEED_DEMO_USERS=false`.
+
+## Catatan
+
+- Sejak WP-02 skema dikelola dengan migrasi Prisma (`apps/api/prisma/migrations/`), bukan `db push`.

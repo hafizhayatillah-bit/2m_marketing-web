@@ -20,6 +20,6 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/apps/api ./apps/api
 WORKDIR /app/apps/api
 EXPOSE 4000
-# Fase 0: skema disinkronkan dengan db push, lalu seed (aman diulang).
-# Mulai Fase 1 diganti prisma migrate deploy.
-CMD ["sh", "-c", "npx prisma db push && npx tsx prisma/seed.ts && node dist/main.js"]
+# Migrasi yang belum jalan diterapkan (prisma/migrations), lalu seed (aman diulang,
+# tidak menimpa data yang sudah diubah user), lalu API jalan. Tidak lagi db push.
+CMD ["sh", "-c", "npx prisma migrate deploy && npx tsx prisma/seed.ts && node dist/main.js"]

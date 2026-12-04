@@ -6,14 +6,14 @@
  * - Izin aksi dan Global Settings bawaan
  */
 import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient, Role, BranchType } from '../src/generated/prisma/client';
 import { hash } from '@node-rs/argon2';
 import { ARGON2_OPTIONS } from '../src/auth/password';
 import { DEFAULT_SETTINGS, OBSOLETE_SETTINGS } from '../src/common/default-settings';
 import { DEFAULT_ACTION_PERMISSIONS } from '../src/common/default-permissions';
+import { createPgAdapter } from '../src/prisma/pg-adapter';
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
+const prisma = new PrismaClient({ adapter: createPgAdapter() });
 
 const BRANCHES: { code: string; name: string; type: BranchType; address?: string; phone?: string }[] = [
   { code: '8345001', name: '2M Sembako - Tambun', type: 'RETAIL', address: 'Jl. Kp. Buwek No.Rt.004/020, Sumberjaya, Kec. Tambun Sel., Kabupaten Bekasi, Jawa Barat', phone: '089524288772' },

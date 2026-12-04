@@ -9,6 +9,13 @@ Setiap perubahan kita di `pos/` dicatat singkat di bagian "Perubahan kita" di ba
 
 ## Perubahan kita
 - WP-01: hapus `render.yaml` POS (digabung ke `render.yaml` root di WP-03; isinya di bawah); hapus `*.tsbuildinfo` yang ikut ter-commit di sumber; tambah `.env.example`; README disesuaikan.
+- WP-02: skema database lewat migrasi Prisma, bukan `db push`.
+  - Baru `apps/api/prisma/migrations/` (baseline `20261204035235_awal`, setara skema v29.7).
+  - Baru `apps/api/src/prisma/pg-adapter.ts`: `DATABASE_URL` dibaca untuk `schema=` (opsi `schema` PrismaPg + `SET search_path` di `onConnect` pg-pool), `connection_limit` (pool `max`, bawaan 4), dan `sslmode` (require = SSL tanpa verifikasi). `prisma.service.ts` dan `prisma/seed.ts` memakai helper ini. Tes: `test/pg-adapter.test.ts`.
+  - `apps/api/Dockerfile` CMD: `prisma migrate deploy` menggantikan `prisma db push`.
+  - Skrip `db:push` diganti `db:migrate` (migrate dev) dan `db:deploy` (migrate deploy), di root dan `apps/api`. `pg` dinaikkan ke `^8.23.0` (butuh `onConnect`).
+  - `docker-compose.yml` dan `.env.example`: `DATABASE_URL` memakai `?schema=pos`. README: bagian "Database (Supabase, schema `pos`)".
+  - Saat menyamakan dengan versi manager: perubahan `schema.prisma` dari manager harus dibuatkan migrasi baru di sini (`npm run db:migrate -- --name <nama>`). Jangan pakai `db push`.
 
 ## Rujukan: `render.yaml` POS lama (untuk WP-03)
 - Database `2m-sembako-db` (free, singapore) -> **tidak dipakai**, kita pakai Supabase.

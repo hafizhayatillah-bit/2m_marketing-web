@@ -36,7 +36,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-pos}:${POSTGRES_PASSWORD:-pos_dev_password}@db:5432/${POSTGRES_DB:-pos2m}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-pos}:${POSTGRES_PASSWORD:-pos_dev_password}@db:5432/${POSTGRES_DB:-pos2m}?schema=pos
       REDIS_URL: redis://redis:6379
       PORT: 4000
     depends_on:
