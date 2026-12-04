@@ -31,7 +31,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 02 | Database: schema `pos` di Supabase + migrasi Prisma | 01 | Opus 5.5 | high | ✅ |
 | 03 | Render: satu web service Docker + static site POS | 02 | Opus 5.5 | high | ✅ |
 | 04 | Sakelar swalayan per cabang + `GET /kiosk/config` (#0) | 01 | Opus 5.5 | medium | ✅ |
-| 05 | Kunci layar (#1) + paket setup PC toko (#5) | 04 | Sonnet 5.5 | high | ⬜ |
+| 05 | Kunci layar (#1) + paket setup PC toko (#5) | 04 | Sonnet 5.5 | high | ✅ |
 | 06 | Kiosk offline (#2) + sinyal hidup & katalog berkala (#9) | 04 | Opus 5.5 | high | ⬜ |
 | 07 | Cetak struk otomatis (#3) | 04 | Opus 5.5 | medium | ⬜ |
 | 08 | Panel PIN staf di kiosk (#4) + lepas pairing pakai PIN (#11) | 04 | Opus 5.5 | high | ⬜ |
@@ -371,6 +371,29 @@ Rute di Caddy:
 - Kiosk swalayan di lokal: klik kanan dan Ctrl+scroll tidak berfungsi, sentuhan pertama masuk fullscreen. Kiosk cabang lain tetap normal. Verifikasi di browser preview.
 - `npm run build` web lolos.
 - Skrip PowerShell lolos cek sintaks: `[ScriptBlock]::Create((Get-Content <file> -Raw))` tidak error.
+
+**Catatan**
+- **Selesai 4 Des 2026 (✅, lokal; belum di-deploy).** Branch `wp-05-kunci-layar`. Rincian file di `pos/ASAL.md`.
+- **Yang dibuat:**
+  - `pos/apps/web/src/lib/kiosk-kunci.ts`: `kunciKiosk({ bolehMuatUlang })` + pelepas; fungsi murni `perluMuatUlangHarian()` untuk logika jam 04.00. Dipanggil di `Shop` (`kiosk/page.tsx`) **hanya kalau `swalayan`**; `bolehMuatUlang` = keranjang kosong dan tidak ada pesanan (lewat ref, jadi efeknya hanya bergantung pada `swalayan`).
+  - CSS kunci di `preview.css` hanya lewat `html.kiosk-kunci` (ditambah `input/textarea` tetap bisa dipilih teksnya, karena Safari memblokir ketik kalau `user-select: none` diwarisi).
+  - `pos/setup/kiosk/` berisi `install-autostart.ps1`, `kiosk-watchdog.ps1`, `PANDUAN-PC-TOKO.md`. Dasarnya versi **working copy** `kiosk-web/setup/` (mutex watchdog, deteksi `lockfile`, Translate dimatikan), bukan versi di git. Panduan ditulis ulang: URL `https://twom-pos-web.onrender.com/kiosk/` (sama untuk semua cabang), **pairing 6 digit** dari Admin → Perangkat Kiosk menggantikan token di URL, parameter `branch=`/`paper=` dihapus, ada bagian "Mode swalayan" dan masalah umum pairing/kunci layar.
+- **Keputusan:**
+  - Kunci layar **tidak dimuat ulang** kalau sakelar swalayan berubah saat kiosk terbuka (efek hanya jalan di awal dan saat nilai `swalayan` berubah, dan nilai itu hanya diperbarui saat kiosk dibuka). Disengaja, supaya pelanggan yang sedang belanja tidak terputus; ditulis di panduan.
+  - `kiosk-web/setup/*` (versi lama) **tidak diubah dan tidak di-commit**: perubahan di working copy tetap uncommitted, dan folder itu dipensiunkan di WP-14.
+- **Verifikasi:**
+  - `npm run typecheck -w apps/web` dan `npm run build -w apps/web` lolos (ekspor statis `apps/web/out/`).
+  - Kedua skrip `.ps1` lolos `[ScriptBlock]::Create(...)` (PowerShell 5.1).
+  - **Browser preview (`next dev`, localStorage disisipi pairing + `kiosk-config`):** `swalayan: true` → `data-swalayan="ya"`, kelas `kiosk-kunci` terpasang, `user-select: none`; `contextmenu`, `dragstart`, Ctrl+scroll, dan Ctrl `+` `-` `0` `P` `S` `O` diblokir; Ctrl+C dan `P` tanpa Ctrl tidak diblokir; scroll biasa tidak diblokir. `swalayan: false` → tidak ada kelas, tidak ada yang diblokir, `requestFullscreen` tidak dipanggil saat disentuh.
+- **Belum bisa dicek:**
+  - Fullscreen sungguhan: pada sentuhan pertama `requestFullscreen` terpanggil, tapi panel browser di aplikasi tidak menyelesaikannya (`fullscreenElement` tetap `null`). Cek di Chrome biasa / PC toko (WP-12).
+  - Wake Lock dan reload harian jam 04.00: hanya API-nya yang dicek ada; perilaku jangka panjang dicek di PC toko.
+  - Skrip PowerShell dan panduan **belum dijalankan di PC toko**. Hanya sintaks yang dicek, dan URL kiosk di static site belum dibuka lewat watchdog. Satu uji di PC nyata disarankan di WP-12 / WP-13.
+  - Cetak struk otomatis dari kiosk baru ada di WP-07; panduan sudah menyebut itu. PIN panel staf (WP-08) tidak lagi disebut sebagai syarat tes layar sentuh.
+- **Untuk WP berikutnya:**
+  - WP-06: reload harian jam 04.00 memakai `window.location.reload()`; kalau jam itu internet mati, reload jalan tanpa SW kiosk dan layar putih. Pastikan service worker kiosk (WP-06) menangani navigasi offline.
+  - `--kiosk-printing` sudah ada di watchdog (dipakai WP-07).
+  - Kunci layar memakai `bolehMuatUlang` berbasis ref; WP-08 (panel PIN) sebaiknya ikut menandai kiosk "tidak sepi" saat panel staf terbuka (tambahkan ke kondisi `sepi.current` di `Shop`).
 
 ---
 
