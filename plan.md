@@ -38,7 +38,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 09 | UX kiosk semua cabang (#6, #7, #8, #10, #12) | 01 | Sonnet 5.5 | high | ✅ |
 | 10 | Matikan toko online bawaan POS | 04 | Sonnet 5.5 | high | ✅ |
 | 11 | Website membaca produk dari POS | 03, 10 | Opus 5.5 | high | ✅ |
-| 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | high | 🟨 |
+| 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | high | ✅ |
 | 13 | Peralihan Jatibening Baru (runbook + hari H) | 12 | Sonnet 5.5 | medium | ⬜ |
 | 14 | Pensiunkan kiosk-web, admin-pos-web, kode FastAPI kasir | 13 | Opus 5.5 | medium | ⬜ |
 | 15 | Revisi dokumen blueprint & README | 14 | Sonnet 5.5 | medium | ⬜ |
@@ -46,6 +46,8 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 Status: ⬜ belum · 🟨 sedang / sebagian · ✅ selesai · ⛔ terhambat (lihat catatan di WP).
 
 **WP-03 diulang (4 Des):** percobaan pertama memakai 2 web service baru. Itu bertentangan dengan keputusan #6, jadi susunannya diganti. Versi baru (satu container + static site) **selesai dan live 4 Des**. POS: `https://twom-pos-web.onrender.com`.
+
+**Uji yang butuh produksi sungguhan** (perangkat toko, PIN/kata sandi karyawan, jam ramai) tidak menahan WP mana pun: ditunda dan dikerjakan setelah semua WP selesai, di bagian **Maintenance** (bawah, sebelum "Risiko"). Keputusan user 4 Des.
 
 **Urutan yang disarankan:** 01 → 02 → 03 → 04, lalu 05–09 (urutannya bebas, masing-masing butuh 04 kecuali 09) → 10 → 11 → 12 → 13 → 14 → 15.
 WP-04 sampai WP-10 mengubah file yang sama (`pos/apps/web/src/app/kiosk/page.tsx`, `admin/toko/page.tsx`, `commerce.service.ts`), jadi **kerjakan satu per satu, jangan paralel**.
@@ -744,7 +746,8 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 **Selesai jika:** semua checklist ✅ atau punya catatan yang disetujui user.
 
 **Catatan**
-- **Sebagian 4 Des 2026 (🟨).** Branch `wp-12-uji-e2e`. Diuji di produksi (deploy `a7ea95c`, live ±12.37 UTC) lewat browser di aplikasi Claude dengan sesi Superadmin user. Langkah yang butuh password/PIN belum dikerjakan (Claude tidak boleh mengetik password/PIN): lihat "Belum dicek".
+- **Selesai 4 Des 2026 (✅).** Semua yang bisa diuji dari jarak jauh sudah diuji, 5 perbaikan sudah live (`main` `eab5c7d`). Uji yang butuh produksi sungguhan **ditunda ke bagian Maintenance** setelah semua WP selesai (keputusan user), lihat "Ditunda ke Maintenance" di bawah.
+- **Awalnya sebagian (🟨).** Branch `wp-12-uji-e2e`. Diuji di produksi (deploy `a7ea95c`, live ±12.37 UTC) lewat browser di aplikasi Claude dengan sesi Superadmin user. Langkah yang butuh password/PIN belum dikerjakan (Claude tidak boleh mengetik password/PIN): lihat "Belum dicek".
 - **Data uji di produksi** (semua bernama/berawalan UJI, hapus di langkah 5):
   - Toko online bawaan **ditutup** (`shop_enabled` false lewat Global Settings, permanen sesuai WP-10).
   - Sakelar **swalayan Pusat nyala sementara** (cetak struk ikut nyala).
@@ -788,14 +791,8 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
     - **Catatan desain (tidak diubah):** `/sales/catalog` (layar kasir) tetap mengirim `costPrice` per satuan ke Kasir, karena layar kasir memakainya: harga Rekan = modal + 3%, jual ke cabang lain = modal + biaya tambahan, dan peringatan "di bawah modal". Jadi Kasir tetap bisa melihat modal per barang lewat katalog; yang sekarang tertutup adalah laporan laba/URM/pengeluaran dan daftar stok. Menyembunyikan modal dari Kasir sepenuhnya berarti harga Rekan dan peringatan modal dihitung di server: keputusan bisnis, belum dijadwalkan.
   - Sebelum bug 3: `npm test` 124 lolos, `npm run build -w apps/api`, `npm run typecheck -w apps/web`, `npm run build -w apps/web` (ekspor statis) lolos.
 - **Catatan UX (tidak diperbaiki):** di produksi setiap simpan ±2–6 detik (browser → Render Ohio → Supabase); tampilan sakelar/daftar baru berubah setelah itu, sehingga sakelar mudah ter-klik dua kali (terjadi pada "Toko online bawaan buka"). Saran: tombol/sakelar dinonaktifkan selama menyimpan. Kiosk sekilas menampilkan "Barang tidak ditemukan" sebelum katalog pertama datang (saran: "Memuat…").
-- **Belum dicek (butuh user):**
-  - Akun uji: **keputusan user (4 Des) akun dummy dulu**, bukan akun tetap karyawan (sudah dibuat dan diuji, lihat checklist). Akun karyawan sungguhan dibuat di WP-13.
-  - Karyawan uji + izin "Konfirmasi bayar kiosk" + PIN → panel PIN di kiosk Pusat, Tandai lunas, cetak struk, lepas pairing pakai PIN.
-  - Gambar QRIS statis asli (kasir + kiosk).
-  - Produk unggulan di admin website (HTTP Basic).
-  - PC toko: layar sentuh, kunci layar/fullscreen, offline + pulih, printer thermal.
-  - Render Metrics (memori) + Supabase connections saat jam ramai; Search Console.
-- **Langkah 5 (bersih-bersih, setelah semua dicek):** matikan swalayan Pusat; arsipkan/hapus 3 produk UJI + kategori "Uji Coba"; hapus perangkat "UJI Kiosk Pusat" (pesanan uji: K26120466420 kedaluwarsa, K26120498114 selesai); hapus akun `uji-kasir` / `uji-kacab` (kalau sudah punya transaksi/shift, hanya bisa diarsipkan); transaksi uji tetap tercatat di laporan (tidak bisa dihapus, hanya void) — sebaiknya di-void supaya laporan bersih.
+- Akun uji: **keputusan user (4 Des) akun dummy dulu**, bukan akun tetap karyawan (sudah dibuat dan diuji, lihat checklist). Akun karyawan sungguhan dibuat di WP-13.
+- **Ditunda ke Maintenance** (keputusan user 4 Des: uji yang butuh produksi sungguhan dikerjakan setelah semua WP selesai): panel PIN kiosk, gambar QRIS asli, produk unggulan website, PC toko, memori/koneksi saat jam ramai, Search Console, dan bersih-bersih data uji (langkah 5). Daftar lengkap di bagian **Maintenance**.
 
 ---
 
@@ -855,13 +852,38 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 
 ---
 
+## Maintenance (setelah semua WP selesai)
+
+Uji yang hanya bisa dibuktikan di produksi sungguhan: butuh perangkat toko, PIN/kata sandi karyawan, atau jam ramai. **Tidak menahan WP mana pun** (keputusan user 4 Des); dikerjakan setelah WP-15, sambil sistem dipakai. Sebagian kemungkinan sudah terjadi dengan sendirinya saat runbook WP-13 dijalankan (QRIS, PIN, PC toko Jatibening): cukup dicentang di sini kalau begitu.
+
+**Uji tertunda dari WP-12**
+- [ ] **Panel PIN kiosk:** karyawan diberi izin "Konfirmasi bayar kiosk" + PIN → di kiosk swalayan: Tandai lunas, cetak struk, lepas pairing pakai PIN.
+- [ ] **Gambar QRIS statis asli** diunggah (Pengaturan Kiosk & Pembayaran) → tampil di layar kasir dan kiosk.
+- [ ] **Produk unggulan website** dipilih ulang di admin website (HTTP Basic), tampil di beranda.
+- [ ] **PC toko:** layar sentuh, kunci layar/fullscreen (autostart), offline → pulih (pesanan tersinkron), printer thermal 58/80 mm.
+- [ ] **Jam ramai:** Render Metrics (memori container, batas 512 MB) dan Supabase → Database → Connections.
+- [ ] **Search Console:** sitemap terbaca, halaman website terindeks, `/pos-api/` tidak terindeks.
+
+**Bersih-bersih data uji WP-12** (setelah uji di atas selesai)
+- [ ] Matikan sakelar swalayan Pusat (dinyalakan hanya untuk uji).
+- [ ] Arsipkan/hapus 3 produk UJI + kategori/sub kategori "Uji Coba". **Catatan:** selama belum dibersihkan, produk UJI ikut tampil di `2msembako.id/product`.
+- [ ] Hapus perangkat kiosk "UJI Kiosk Pusat" (pesanan uji: K26120466420 kedaluwarsa, K26120498114 selesai).
+- [ ] Arsipkan akun `uji-kasir` dan `uji-kacab` (sudah punya riwayat, jadi tidak bisa dihapus permanen).
+- [ ] Void transaksi uji (INV-8345008-20261204-0001 s/d -0003) supaya laporan bersih; transaksi tidak bisa dihapus, hanya di-void.
+
+**Keputusan/saran yang belum dijadwalkan** (dari WP-12)
+- Kasir masih menerima modal per barang lewat katalog kasir (dipakai untuk harga Rekan, jual ke cabang lain, peringatan di bawah modal). Menutupnya berarti harga itu dihitung di server: keputusan bisnis.
+- UX: simpan di produksi ±2–6 detik, sakelar mudah ter-klik dua kali; saran: tombol/sakelar dinonaktifkan selama menyimpan. Kiosk sekilas menampilkan "Barang tidak ditemukan" sebelum katalog datang; saran: "Memuat…".
+
+---
+
 ## Risiko yang perlu diingat
 
 | Risiko | Penanganan |
 |---|---|
 | Manager terus mengembangkan 2m-sembako-pos di repo dia, sehingga dua versi menjauh | Semua perubahan kita dicatat di `pos/ASAL.md`. Sepakati dengan manager di mana pengembangan utama ke depan. |
 | Batas koneksi Supabase free tier terlampaui (website + POS) | `connection_limit` kecil di Prisma (WP-02); pantau di Supabase → Database → Connections. |
-| Memori container (FastAPI + NestJS + Caddy) melebihi plan starter 512 MB | Diukur dengan `docker stats` di WP-03 dan dipantau di WP-12. Kalau kurang, naikkan plan **service yang sama** (bukan service baru). |
+| Memori container (FastAPI + NestJS + Caddy) melebihi plan starter 512 MB | Diukur dengan `docker stats` di WP-03; dipantau saat jam ramai di bagian Maintenance. Kalau kurang, naikkan plan **service yang sama** (bukan service baru). |
 | Satu container untuk website dan API POS: kalau container mati, keduanya ikut mati | `wait -n` membuat Render me-restart container. Kiosk swalayan punya mode offline (WP-06). |
 | Deploy API POS ikut me-restart website, dan sebaliknya | Diterima. Static site POS di-deploy terpisah; `buildFilter` mencegah deploy karena perubahan dokumen atau web POS (WP-03). |
 | Pembobolan website merembet ke POS | Pengaman #1–#5 (keputusan #11), dicek di WP-12. Kalau nanti butuh pemisahan penuh, API POS dipindah ke web service sendiri (biaya tambahan). |
