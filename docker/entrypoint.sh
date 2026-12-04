@@ -97,6 +97,32 @@ as_web uvicorn app.main:app --host 127.0.0.1 --port 8001 --no-proxy-headers &
 PIDS+=($!)
 as_pos node dist/main.js &
 PIDS+=($!)
+
+# Caddy baru dijalankan setelah FastAPI dan NestJS menerima koneksi. Kalau Caddy duluan, cek port dari
+# Render saat container menyala mendapat 502 ("dial tcp 127.0.0.1:8001: connect: connection refused").
+# hidup <pid>: proses masih jalan (bukan zombie yang sudah keluar tapi belum di-wait).
+hidup() { [[ -r /proc/$1/stat ]] && [[ "$(cut -d' ' -f3 "/proc/$1/stat" 2>/dev/null)" != Z ]]; }
+tunggu_siap() {
+  local nama="$1" port="$2" pid="$3" batas=240 i   # 240 x 0,5 detik = 2 menit
+  for ((i = 1; i <= batas; i++)); do
+    if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+      log "$nama siap di 127.0.0.1:$port (${i}x0,5 detik)."
+      return 0
+    fi
+    if ! hidup "$pid"; then
+      log "GAGAL: $nama berhenti sebelum siap."
+      return 1
+    fi
+    sleep 0.5
+  done
+  log "GAGAL: $nama belum siap setelah 2 menit."
+  return 1
+}
+if ! tunggu_siap FastAPI 8001 "${PIDS[0]}" || ! tunggu_siap NestJS 4000 "${PIDS[1]}"; then
+  stop_all
+  exit 1
+fi
+
 as_caddy caddy run --config /etc/caddy/Caddyfile --adapter caddyfile &
 PIDS+=($!)
 log "Berjalan: FastAPI pid ${PIDS[0]}, NestJS pid ${PIDS[1]}, Caddy pid ${PIDS[2]} (port $PORT)."

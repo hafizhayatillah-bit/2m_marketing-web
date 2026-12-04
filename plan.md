@@ -261,6 +261,9 @@ Rute di Caddy:
   - SQL role (langkah 10) selesai: 13 tabel website milik `web_app`, schema `pos` milik `pos_app`. Website sudah pindah ke `web_app` (masih runtime Python) dan normal: `/health/db`, API publik, dan admin website OK. Env `POS_*` sudah diisi.
   - Deploy Docker pertama **gagal** saat start: `setpriv: apply bounding set: Operation not permitted` (kode 127). Container Render tidak punya `CAP_SETPCAP`, sedangkan Docker lokal punya. Render tetap memakai deploy lama.
   - Perbaikan (branch `wp-03-perbaiki-setpriv`): `--bounding-set=-all` hanya dipakai kalau diizinkan. Diuji lokal dengan `--cap-drop SETPCAP`: migrasi + seed lolos; FastAPI/NestJS/Caddy jalan sebagai `web`/`pos`/`caddy` dengan CapEff 0 dan NoNewPrivs 1; FastAPI tanpa env `POS_*` (DB `web_app`), NestJS DB `pos_app`; user `web` tidak bisa membuka `/srv/pos`; `/pos-api/auth/me` tanpa login 401. `docker/uji-lokal.sh` sekarang selalu menjalankan container tanpa `CAP_SETPCAP`.
+  - Deploy Docker **live 4 Des 06:18 UTC** (`via: 1.1 Caddy`): website, `/health/db`, `/sitemap.xml`, `/robots.txt`, API publik, `/pos-api/health` 200; `/pos-api/auth/me` tanpa login 401; `/pos-api/*` ber-header `X-Robots-Tag: noindex`.
+  - Saat container menyala, Caddy sempat menjawab 502 ke cek port Render karena FastAPI belum siap. Perbaikan (branch `wp-03-urutan-start`): Caddy baru dijalankan setelah port 8001 dan 4000 menerima koneksi (batas 2 menit; kalau salah satu proses mati atau tidak siap, container berhenti). Uji lokal: 15× koneksi ditolak lalu langsung dijawab, 0 baris 502.
+  - `/admin/` 404 bukan regresi: website memang tidak punya halaman `/admin` (admin lama di `/admin-pos`).
 - **Yang dibuat:**
   - `Dockerfile` root + `docker/entrypoint.sh` + `docker/Caddyfile` + `.dockerignore` + `.gitattributes` (skrip container tetap LF).
   - Ekspor statis web POS (lihat `pos/ASAL.md`).
