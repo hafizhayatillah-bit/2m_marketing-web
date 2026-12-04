@@ -3,6 +3,7 @@ import { ProdImg } from '@/components/prod-img';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { rp } from '@/lib/fmt';
+import { kunciKiosk } from '@/lib/kiosk-kunci';
 import { clearKioskConfig, KioskModeProvider, saveKioskConfig, useKioskMode } from '@/lib/kiosk-mode';
 
 interface Unit { unitName: string; conversion: number; price: number; available: number }
@@ -94,6 +95,14 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
     catch (e) { if ((e as Error & { status?: number }).status === 401) onUnpair(); else setErr((e as Error).message); }
   }, [pair.token, onUnpair]);
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
+
+  // Kunci layar: hanya kiosk swalayan. Muat ulang harian hanya saat keranjang kosong dan tidak ada pesanan aktif.
+  const sepi = useRef(true);
+  useEffect(() => { sepi.current = cart.length === 0 && !order; }, [cart.length, order]);
+  useEffect(() => {
+    if (!mode.swalayan) return;
+    return kunciKiosk({ bolehMuatUlang: () => sepi.current });
+  }, [mode.swalayan]);
 
   const reset = useCallback(() => { setCart([]); setOrder(null); setErr(''); setQ(''); setCat('Semua'); clientKey.current = crypto.randomUUID(); void loadCatalog(); }, [loadCatalog]);
 

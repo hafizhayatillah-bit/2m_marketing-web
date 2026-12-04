@@ -499,6 +499,10 @@ body{margin:0}
 /* ---- Kiosk gaya baru + pairing ---- */
 .k2{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:20px;padding:24px 24px 24px 32px;height:100dvh;background:var(--canvas)}
 .kiosk{background:var(--canvas)}
+/* Kunci layar kiosk swalayan: hanya aktif lewat kelas yang dipasang/dilepas oleh kunciKiosk() (lib/kiosk-kunci.ts). */
+html.kiosk-kunci,html.kiosk-kunci body{overscroll-behavior:none;touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+html.kiosk-kunci img{-webkit-user-drag:none}
+html.kiosk-kunci input,html.kiosk-kunci textarea{-webkit-user-select:text;user-select:text}
 .k2l{display:flex;flex-direction:column;gap:14px;min-width:0;min-height:0}
 .k2h{display:flex;align-items:center;gap:14px}.k2h h1{margin:0;font-size:clamp(22px,2.4vw,32px);color:var(--ink);line-height:1.15}.k2h p{margin:2px 0 0;color:var(--muted);font-size:15px}
 .k2x{border:none;background:transparent;color:var(--muted);width:40px;height:40px;border-radius:10px}.k2x:hover{background:var(--surface)}

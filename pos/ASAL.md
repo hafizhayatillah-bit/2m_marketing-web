@@ -30,6 +30,11 @@ Setiap perubahan kita di `pos/` dicatat singkat di bagian "Perubahan kita" di ba
   - `commerce.module.ts`: `GET /kiosk/config` (header `x-kiosk-token`). `PATCH /commerce/store` menolak perubahan `swalayan` dari selain Superadmin (lapis kedua di atas `@Roles('SUPERADMIN')`) dan mencatat audit log `kiosk.swalayan` per cabang (`branchId`, `{ from, to }`).
   - Web: baru `apps/web/src/lib/kiosk-mode.tsx` (`KioskModeProvider`, `useKioskMode()`, cadangan `localStorage` `kiosk-config`). `kiosk/page.tsx` membungkus layar belanja dengan provider; atribut `data-swalayan` di `.k2`; nama cabang dari config. `admin/toko/page.tsx`: field `swalayan` + sakelar "Kiosk swalayan (tanpa petugas)" (tampil hanya untuk Superadmin); baris sakelar tidak lagi membungkus (`flexWrap: nowrap`).
   - Tes: `apps/api/test/store.test.ts`.
+- WP-05: **kunci layar** kiosk swalayan + paket setup PC toko. Tanpa perubahan API/database.
+  - Baru `apps/web/src/lib/kiosk-kunci.ts`: `kunciKiosk({ bolehMuatUlang })` (blokir klik kanan/tekan-lama, zoom, Ctrl+P/S/O/+/-/0, drag; fullscreen saat sentuhan pertama; Wake Lock diminta ulang saat terlihat; muat ulang harian jam 04.00 saat sepi) dan fungsi pelepasnya. Port dari web2m-kiosk `kunci.ts` (e6b3872) + kiosk-web `lockDownKiosk`.
+  - `kiosk/page.tsx`: `Shop` memanggilnya **hanya kalau `useKioskMode().swalayan`**; `bolehMuatUlang` = keranjang kosong dan tidak ada pesanan.
+  - `preview.css`: aturan `html.kiosk-kunci` (tanpa pilih teks, `touch-action: manipulation`, tanpa drag gambar; input tetap bisa dipilih). Tidak ada aturan global.
+  - Baru `pos/setup/kiosk/` (`install-autostart.ps1`, `kiosk-watchdog.ps1`, `PANDUAN-PC-TOKO.md`): disalin dari `kiosk-web/setup/` (versi working copy terbaru) lalu URL diganti ke static site POS dan alur token di URL diganti pairing 6 digit.
 
 ## Rujukan: `render.yaml` POS lama (untuk WP-03)
 - Database `2m-sembako-db` (free, singapore) -> **tidak dipakai**, kita pakai Supabase.
