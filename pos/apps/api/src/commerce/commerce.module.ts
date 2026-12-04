@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ForbiddenException, Controller, Get, Headers, HttpCode, Ip, Module, OnModuleDestroy, OnModuleInit, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ForbiddenException, Controller, Get, Headers, HttpCode, Ip, Module, OnModuleDestroy, OnModuleInit, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import QRCode from 'qrcode';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import { CommerceService } from './commerce.service';
 import { PaymentFactory } from './payment.provider';
 import { canChangeSwalayan, swalayanChanges } from './store-rules';
 import { KioskStaffService } from './kiosk-staff.service';
+import { ShopOpenGuard } from './shop-guard';
 
 const id = z.string().min(1);
 const line = z.object({ productId: id, unitName: z.string().min(1), qty: z.number().int().positive().max(9999) });
@@ -75,8 +76,9 @@ export class KioskStaffController {
   unpair(@Headers('x-kiosk-token') t: string, @Body(new ZodPipe(pinBody)) b: z.infer<typeof pinBody>) { return this.s.unpair(t, b.pin); }
 }
 
-/** Toko online publik. */
+/** Toko online bawaan (publik). Mati bawaannya: 404 selama `shop_enabled` mati (WP-10). */
 @Public()
+@UseGuards(ShopOpenGuard)
 @Controller('shop')
 export class ShopController {
   constructor(private readonly c: CommerceService) {}
@@ -124,7 +126,7 @@ export class CommerceAdminController {
   @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('orders/:id/confirm-payment') confirm(@CurrentUser() u: SessionUser, @Param('id') i: string) { return this.c.confirmManual(u, i); }
 
   /** Info pembayaran untuk halaman pengaturan (tanpa menampilkan kunci). */
-  /** Koneksi payment gateway (Toko Online › Pengaturan Toko). Kunci rahasia tidak pernah dikirim balik utuh. */
+  /** Koneksi payment gateway (Kiosk › Pengaturan Kiosk & Pembayaran). Kunci rahasia tidak pernah dikirim balik utuh. */
   @Roles('SUPERADMIN') @Get('payment-config') async payCfg() {
     const c = await this.pay.config();
     const mask = (v: string) => (v ? `${v.slice(0, 6)}••••${v.slice(-4)}` : '');
@@ -145,7 +147,7 @@ export class CommerceAdminController {
       midtrans: { serverKey: keep(b.midtrans?.serverKey, cur.midtrans.serverKey), clientKey: keep(b.midtrans?.clientKey, cur.midtrans.clientKey), env: b.midtrans?.env ?? cur.midtrans.env },
       xendit: { secretKey: keep(b.xendit?.secretKey, cur.xendit.secretKey), callbackToken: keep(b.xendit?.callbackToken, cur.xendit.callbackToken) },
     };
-    await this.prisma.setting.upsert({ where: { key: 'payment_gateway' }, update: { value: next as never }, create: { key: 'payment_gateway', label: 'Payment gateway', group: 'Sistem', type: 'json', value: next as never, description: 'Diatur dari Pengaturan Toko.' } });
+    await this.prisma.setting.upsert({ where: { key: 'payment_gateway' }, update: { value: next as never }, create: { key: 'payment_gateway', label: 'Payment gateway', group: 'Sistem', type: 'json', value: next as never, description: 'Diatur dari Pengaturan Kiosk & Pembayaran.' } });
     await this.prisma.auditLog.create({ data: { action: 'payment.config', userId: u.id, entity: 'Setting', entityId: 'payment_gateway', data: { provider: next.provider } as never } }).catch(() => undefined);
     return this.payCfg();
   }
@@ -162,7 +164,7 @@ export class CommerceAdminController {
     const row = await this.prisma.setting.findUnique({ where: { key: 'shop_catalog' } });
     const all = { ...((row?.value ?? {}) as Record<string, object>) };
     all[pid] = { ...(all[pid] ?? {}), ...b };
-    await this.prisma.setting.upsert({ where: { key: 'shop_catalog' }, update: { value: all as never }, create: { key: 'shop_catalog', label: 'Katalog online', group: 'Sistem', type: 'json', value: all as never, description: 'Diatur dari Katalog Online.' } });
+    await this.prisma.setting.upsert({ where: { key: 'shop_catalog' }, update: { value: all as never }, create: { key: 'shop_catalog', label: 'Katalog online', group: 'Sistem', type: 'json', value: all as never, description: 'Diatur dari Katalog Kiosk.' } });
     return all[pid];
   }
   /** Pengaturan toko per cabang + zona ongkir + banner. */
@@ -178,7 +180,7 @@ export class CommerceAdminController {
     if (changes.length && !canChangeSwalayan(u.role)) throw new ForbiddenException('Hanya Superadmin yang boleh mengubah kiosk swalayan');
     for (const [key, value, label] of [['shop_store', b.store, 'Toko per cabang'], ['shop_banners', b.banners, 'Banner promo']] as const) {
       if (value === undefined) continue;
-      await this.prisma.setting.upsert({ where: { key }, update: { value: value as never }, create: { key, label, group: 'Sistem', type: 'json', value: value as never, description: 'Diatur dari Pengaturan Toko.' } });
+      await this.prisma.setting.upsert({ where: { key }, update: { value: value as never }, create: { key, label, group: 'Sistem', type: 'json', value: value as never, description: 'Diatur dari Pengaturan Kiosk & Pembayaran.' } });
     }
     for (const ch of changes) await this.prisma.auditLog.create({ data: { action: 'kiosk.swalayan', userId: u.id, branchId: ch.branchId, entity: 'Branch', entityId: ch.branchId, data: { from: ch.from, to: ch.to } as never } }).catch(() => undefined);
     return this.storeCfg();
@@ -191,7 +193,7 @@ export class CommerceAdminController {
 
 /**
  * QRIS di layar kasir. Gateway aktif (Midtrans/Xendit) → QR dinamis sesuai total, lunas terdeteksi otomatis.
- * Belum ada gateway → QRIS statis toko (gambar dari Pengaturan Toko), kasir konfirmasi manual.
+ * Belum ada gateway → QRIS statis toko (gambar dari Pengaturan Kiosk & Pembayaran), kasir konfirmasi manual.
  */
 @Controller('sales/qris')
 export class KasirQrisController {
@@ -236,7 +238,7 @@ export class KasirQrisController {
 @Module({
   imports: [StockModule],
   controllers: [KioskController, KioskStaffController, ShopController, PaymentsController, CommerceAdminController, KasirQrisController],
-  providers: [CommerceService, PaymentFactory, KioskStaffService],
+  providers: [CommerceService, PaymentFactory, KioskStaffService, ShopOpenGuard],
 })
 export class CommerceModule implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;

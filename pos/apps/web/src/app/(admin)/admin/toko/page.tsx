@@ -6,6 +6,7 @@ import { IconEdit, IconTrash } from '@/components/icons';
 import { api } from '@/lib/api';
 import { rp } from '@/lib/fmt';
 import { useSession } from '@/lib/session';
+import { useShopEnabled } from '@/lib/shop';
 import { FormDrawer, H3, IconBtn, Msg, PageTitle, Switch } from '@/components/ui';
 
 // cetakStrukKiosk sengaja opsional dan tidak ada di DEF: selama belum diatur, nilainya ikut swalayan (API: store-rules.ts).
@@ -17,6 +18,7 @@ const DEF: StoreCfg = { online: true, kiosk: true, swalayan: false, ambil: true,
 
 export default function PengaturanTokoPage() {
   const { me } = useSession();
+  const shopOn = useShopEnabled(); // toko online bawaan mati bawaannya: setelan khusus online disembunyikan (WP-10)
   const [cab, setCab] = useState(me.branches[0]?.id ?? '');
   const [st, setSt] = useState<{ branches: Record<string, StoreCfg>; zones: Zone[] }>({ branches: {}, zones: [] });
   const [banners, setBanners] = useState<Banner[]>([]);
@@ -58,9 +60,9 @@ export default function PengaturanTokoPage() {
 
   return (
     <>
-      <PageTitle title="Pengaturan Toko" desc="Aktifkan channel per cabang, atur layanan, ongkos kirim, banner promo, dan koneksi payment gateway. Batas waktu kunci stok dan cadangan toko ada di Global Settings."
+      <PageTitle title="Pengaturan Kiosk & Pembayaran" desc={shopOn ? 'Aktifkan channel per cabang, atur layanan, ongkos kirim, banner promo, dan koneksi payment gateway. Batas waktu kunci stok dan cadangan toko ada di Global Settings.' : 'Atur kiosk per cabang (mode swalayan, cetak struk, batas diam) dan koneksi pembayaran QRIS. Batas waktu kunci stok ada di Global Settings.'}
         action={<>{me.branches.length > 1 ? <select className="sel" aria-label="Cabang" value={cab} onChange={(e) => setCab(e.target.value)}>{me.branches.map((b) => <option key={b.id} value={b.id}>{b.name.replace('2M Sembako - ', '')}</option>)}</select> : null}
-          <a className="btn" href="/toko" target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>Buka toko online</a><a className="btn" href="/kiosk" target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>Buka layar kiosk</a></>} />
+          {shopOn && <a className="btn" href="/toko" target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>Buka toko online</a>}<a className="btn" href="/kiosk" target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>Buka layar kiosk</a></>} />
       <Msg text={msg.t} ok={msg.ok} />
 
       <section className="panel">
@@ -85,7 +87,7 @@ export default function PengaturanTokoPage() {
           <div className="preview-box" style={{ marginTop: 12 }}><span className="hint">Webhook URL untuk event QR Code (qr.payment) di Xendit › Settings › Webhooks</span><code style={{ wordBreak: 'break-all' }}>{origin}{pay?.webhooks.xendit}</code></div>
         </>)}
         <div className="fld" style={{ marginTop: 12 }}>
-          <span className="lbl">QRIS statis toko {pf.provider === 'manual' ? '(dipakai di kasir, kiosk & toko online)' : '(cadangan bila gateway bermasalah)'}</span>
+          <span className="lbl">QRIS statis toko {pf.provider === 'manual' ? `(dipakai di kasir, kiosk${shopOn ? ' & toko online' : ''})` : '(cadangan bila gateway bermasalah)'}</span>
           <div className="row" style={{ gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
             {pf.manualQrisUrl && <img src={pf.manualQrisUrl} alt="QRIS toko" style={{ width: 140, height: 140, objectFit: 'contain', background: '#fff', border: '1px solid var(--line)', borderRadius: 10 }} />}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -106,23 +108,23 @@ export default function PengaturanTokoPage() {
       </section>
 
       <section className="panel">
-        <H3 i={1}>{`Channel dan layanan · ${me.branches.find((b) => b.id === cab)?.name.replace('2M Sembako - ', '') ?? ''}`}</H3>
-        {sw('online', 'Toko online (E-commerce)', 'Pembeli bisa memesan dan membayar dari HP')}
+        <H3 i={1}>{`${shopOn ? 'Channel dan layanan' : 'Kiosk'} · ${me.branches.find((b) => b.id === cab)?.name.replace('2M Sembako - ', '') ?? ''}`}</H3>
+        {shopOn && sw('online', 'Toko online (E-commerce)', 'Pembeli bisa memesan dan membayar dari HP')}
         {sw('kiosk', 'Kiosk self-order', 'Pelanggan pesan sendiri di layar kiosk toko')}
         {me.role === 'SUPERADMIN' && sw('swalayan', 'Kiosk swalayan (tanpa petugas)', 'Kunci layar, offline, cetak struk, dan PIN staf. Hanya Superadmin.')}
         <div className="row between" style={{ padding: '8px 0', borderTop: '1px solid var(--line)', flexWrap: 'nowrap' }}><span style={{ minWidth: 0 }}><b>Cetak struk otomatis di kiosk</b><br /><span className="hint">Struk tercetak sendiri setelah lunas. Bawaan ikut kiosk swalayan. Lebar kertas diatur per perangkat di Perangkat Kiosk.</span></span><Switch checked={c.cetakStrukKiosk ?? c.swalayan} onChange={(v) => setC({ cetakStrukKiosk: v }, `Cetak struk otomatis ${v ? 'aktif' : 'nonaktif'}`)} /></div>
-        {sw('ambil', 'Ambil di toko', 'Pembeli mengambil pesanan yang sudah disiapkan')}
-        {sw('antar', 'Antar ke alamat', 'Ongkos kirim mengikuti zona di bawah')}
+        {shopOn && sw('ambil', 'Ambil di toko', 'Pembeli mengambil pesanan yang sudah disiapkan')}
+        {shopOn && sw('antar', 'Antar ke alamat', 'Ongkos kirim mengikuti zona di bawah')}
         <div className="grid2" style={{ marginTop: 10 }}>
-          <div className="fld"><label className="lbl" htmlFor="cf-jam">Jam layanan</label><input className="inp" id="cf-jam" defaultValue={c.jam} key={`j${cab}`} onBlur={(e) => e.target.value.trim() && e.target.value !== c.jam && setC({ jam: e.target.value.trim() }, 'Jam layanan disimpan')} /></div>
-          <div className="fld"><label className="lbl" htmlFor="cf-min">Minimal belanja (Rp)</label><input className="inp" id="cf-min" inputMode="numeric" defaultValue={c.minOrder} key={`m${cab}`} onBlur={(e) => { const v = Number(e.target.value.replace(/\D/g, '')) || 0; if (v !== c.minOrder) setC({ minOrder: v }, 'Minimal belanja disimpan'); }} /></div>
+          {shopOn && <div className="fld"><label className="lbl" htmlFor="cf-jam">Jam layanan</label><input className="inp" id="cf-jam" defaultValue={c.jam} key={`j${cab}`} onBlur={(e) => e.target.value.trim() && e.target.value !== c.jam && setC({ jam: e.target.value.trim() }, 'Jam layanan disimpan')} /></div>}
+          {shopOn && <div className="fld"><label className="lbl" htmlFor="cf-min">Minimal belanja (Rp)</label><input className="inp" id="cf-min" inputMode="numeric" defaultValue={c.minOrder} key={`m${cab}`} onBlur={(e) => { const v = Number(e.target.value.replace(/\D/g, '')) || 0; if (v !== c.minOrder) setC({ minOrder: v }, 'Minimal belanja disimpan'); }} /></div>}
           <div className="fld"><label className="lbl" htmlFor="cf-idle">Kiosk: tanya "Masih belanja?" setelah (detik)</label><input className="inp" id="cf-idle" inputMode="numeric" defaultValue={c.idleDetik ?? 90} key={`i${cab}`} onBlur={(e) => { const v = Math.min(600, Math.max(30, Number(e.target.value.replace(/\D/g, '')) || 90)); e.target.value = String(v); if (v !== (c.idleDetik ?? 90)) setC({ idleDetik: v }, 'Batas diam kiosk disimpan'); }} /><span className="hint">Bawaan 90, boleh 30–600. Setelah itu ada hitung mundur 15 detik sebelum keranjang dikosongkan.</span></div>
-          <div className="fld"><label className="lbl" htmlFor="cf-akses">Siapa boleh belanja online</label><select className="inp" id="cf-akses" value={c.akses} onChange={(e) => setC({ akses: e.target.value as StoreCfg['akses'] }, 'Akses belanja disimpan')}><option>Semua</option><option>Hanya terdaftar</option></select><span className="hint">Terdaftar = nomor HP sudah ada di Data Konsumen</span></div>
+          {shopOn && <div className="fld"><label className="lbl" htmlFor="cf-akses">Siapa boleh belanja online</label><select className="inp" id="cf-akses" value={c.akses} onChange={(e) => setC({ akses: e.target.value as StoreCfg['akses'] }, 'Akses belanja disimpan')}><option>Semua</option><option>Hanya terdaftar</option></select><span className="hint">Terdaftar = nomor HP sudah ada di Data Konsumen</span></div>}
         </div>
-        <p className="hint" style={{ margin: '10px 0 0' }}>Lokasi dan radius layanan cabang diatur di Administrasi › Data Cabang.</p>
+        {shopOn && <p className="hint" style={{ margin: '10px 0 0' }}>Lokasi dan radius layanan cabang diatur di Administrasi › Data Cabang.</p>}
       </section>
 
-      <section className="panel">
+      {shopOn && <section className="panel">
         <div className="row between"><H3 i={2}>Zona ongkos kirim</H3><button className="btn btn-blue withic" onClick={() => setForm({ kind: 'zone' })}><I n="plus" />Tambah zona</button></div>
         <div className="scroll" style={{ marginTop: 8 }}><table className="tbl" style={{ minWidth: 520 }}>
           <thead><tr><th>Zona</th><th className="num">Ongkos kirim</th><th className="num">Gratis ongkir mulai</th><th className="act"><span className="sr">Aksi</span></th></tr></thead>
@@ -131,9 +133,9 @@ export default function PengaturanTokoPage() {
             {zs.length === 0 && <tr><td colSpan={4} className="muted" style={{ textAlign: 'center', padding: 24 }}>Belum ada zona. Tanpa zona, ongkir memakai tarif rata di Global Settings.</td></tr>}
           </tbody>
         </table></div>
-      </section>
+      </section>}
 
-      <section className="panel">
+      {shopOn && <section className="panel">
         <div className="row between"><H3 i={3}>Banner dan promo (semua cabang)</H3><button className="btn btn-blue withic" onClick={() => setForm({ kind: 'banner' })}><I n="plus" />Tambah banner</button></div>
         <div className="scroll" style={{ marginTop: 8 }}><table className="tbl" style={{ minWidth: 520 }}>
           <thead><tr><th>Judul</th><th>Teks</th><th>Status</th><th className="act"><span className="sr">Aksi</span></th></tr></thead>
@@ -142,7 +144,7 @@ export default function PengaturanTokoPage() {
             {banners.length === 0 && <tr><td colSpan={4} className="muted" style={{ textAlign: 'center', padding: 24 }}>Belum ada banner.</td></tr>}
           </tbody>
         </table></div>
-      </section>
+      </section>}
 
       {form?.kind === 'zone' && (
         <FormDrawer title={form.z ? 'Ubah zona ongkir' : 'Tambah zona ongkir'} onClose={() => setForm(null)}

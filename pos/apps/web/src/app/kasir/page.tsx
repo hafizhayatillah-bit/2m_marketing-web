@@ -615,7 +615,7 @@ function KasirShell() {
           ) : (
             <div className="preview-box" style={{ alignItems: 'center', textAlign: 'center' }}>
               <b>QRIS statis toko · {rp(total)}</b>
-              {qmode.staticQr ? <img src={qmode.staticQr} alt="QRIS toko" style={{ width: 220, height: 220, objectFit: 'contain', background: '#fff', padding: 8, borderRadius: 12, alignSelf: 'center' }} /> : <span className="hint">Gambar QRIS toko belum diupload (Toko Online › Pengaturan Toko). Pakai QRIS yang tertempel di meja kasir.</span>}
+              {qmode.staticQr ? <img src={qmode.staticQr} alt="QRIS toko" style={{ width: 220, height: 220, objectFit: 'contain', background: '#fff', padding: 8, borderRadius: 12, alignSelf: 'center' }} /> : <span className="hint">Gambar QRIS toko belum diupload (Kiosk › Pengaturan Kiosk & Pembayaran). Pakai QRIS yang tertempel di meja kasir.</span>}
               <p className="hint" style={{ margin: 0 }}>Pembeli scan lalu ketik nominal {rp(total)}. Pastikan dana masuk sebelum menyelesaikan.</p>
               {qrOk ? <Pill2>Lunas</Pill2> : <Btn variant="ghost" size="sm" style={{ alignSelf: 'center' }} onClick={() => setQrOk(true)}>Pembayaran sudah diterima</Btn>}
               {qmode.gateway && qStatic && <button className="linkbtn" style={{ padding: 0 }} onClick={() => { setQStatic(false); setQrOk(false); }}>Kembali pakai QR otomatis</button>}

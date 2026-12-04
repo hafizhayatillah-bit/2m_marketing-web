@@ -7,6 +7,7 @@ import { Act, I } from '@/components/act';
 import { api } from '@/lib/api';
 import { exportCsv, pickCsv } from '@/lib/csv';
 import { useSession } from '@/lib/session';
+import { useShopEnabled } from '@/lib/shop';
 import { Drawer, Modal, Msg, PageTitle, SearchBox, Switch } from '@/components/ui';
 
 interface Br { id: string; code: string; name: string; type: string; address: string | null; phone: string | null; foundedAt: string | null; bankName: string | null; bankAccount: string | null; lat: number | null; lng: number | null; radiusKm: number; ecomEnabled: boolean; isActive: boolean }
@@ -18,6 +19,7 @@ const toF = (b?: Br): F => ({ code: b?.code ?? '', name: b ? short(b.name) : '',
 export default function CabangPage() {
   const { me } = useSession();
   const sa = me.role === 'SUPERADMIN';
+  const shopOn = useShopEnabled(); // lokasi/radius hanya untuk toko online bawaan, yang mati bawaannya (WP-10)
   const [rows, setRows] = useState<Br[]>([]);
   const [banks, setBanks] = useState<string[]>([]);
   const [q, setQ] = useState(''); const [st, setSt] = useState('aktif');
@@ -37,7 +39,7 @@ export default function CabangPage() {
     if (!f.code.trim() || !f.name.trim()) return setErr('Kode dan nama cabang wajib diisi');
     try {
       const b = form.b ? await api<Br>(`/branches/${form.b.id}`, { method: 'PATCH', json: body(f) }) : await api<Br>('/branches', { method: 'POST', json: body(f) });
-      await api(`/commerce/branches/${b.id}/geo`, { method: 'PATCH', json: { lat: f.lat === '' ? null : Number(f.lat), lng: f.lng === '' ? null : Number(f.lng), radiusKm: Number(f.radiusKm) || 12, ecomEnabled: f.ecom === '1' } });
+      if (shopOn) await api(`/commerce/branches/${b.id}/geo`, { method: 'PATCH', json: { lat: f.lat === '' ? null : Number(f.lat), lng: f.lng === '' ? null : Number(f.lng), radiusKm: Number(f.radiusKm) || 12, ecomEnabled: f.ecom === '1' } });
       setForm(null); setMsg({ t: form.b ? 'Perubahan disimpan' : 'Cabang ditambahkan. Atur akses user di Data User.', ok: true }); await load();
     } catch (e) { setErr((e as Error).message); }
   };
@@ -71,14 +73,14 @@ export default function CabangPage() {
         {sa && <button className="btn btn-blue withic" onClick={() => { setErr(''); setForm({ f: toF() }); }}><I n="plus" />Tambah</button>}
       </div>
       <div className="panel" style={{ padding: 0 }}><div className="scroll"><table className="tbl">
-        <thead><tr><th>Kode</th><th>Nama cabang</th><th>Tipe</th><th>Alamat</th><th>Telepon</th><th>Didirikan</th><th>Toko online</th><th>Status</th><th className="act"><span className="sr">Aksi</span></th></tr></thead>
+        <thead><tr><th>Kode</th><th>Nama cabang</th><th>Tipe</th><th>Alamat</th><th>Telepon</th><th>Didirikan</th>{shopOn && <th>Toko online</th>}<th>Status</th><th className="act"><span className="sr">Aksi</span></th></tr></thead>
         <tbody>
           {pg.rows.map((r) => (
             <tr key={r.id}>
               <td>{r.code}</td><td><b>2M Sembako - {short(r.name)}</b></td>
               <td><span className="pill" style={{ background: r.type === 'RETAIL' ? 'var(--brand-50)' : 'var(--warning-50)', color: r.type === 'RETAIL' ? 'var(--brand)' : 'var(--warning)' }}>{TYPE[r.type]}</span></td>
               <td><span style={{ fontSize: 12.5 }}>{r.address ?? ''}</span></td><td>{r.phone ?? ''}</td><td>{r.foundedAt ? new Date(r.foundedAt).getFullYear() : ''}</td>
-              <td>{r.ecomEnabled && r.lat != null ? <span className="pill st-on">{r.radiusKm} km</span> : <span className="pill st-off">Tidak</span>}</td>
+              {shopOn && <td>{r.ecomEnabled && r.lat != null ? <span className="pill st-on">{r.radiusKm} km</span> : <span className="pill st-off">Tidak</span>}</td>}
               <td><span className={`pill ${r.isActive ? 'st-on' : 'st-off'}`}>{r.isActive ? 'Aktif' : 'Diarsipkan'}</span></td>
               <td className="act">
                 {sa && <Act label="Sinkron harga ke pusat" onClick={() => openSync(r)} />}
@@ -87,7 +89,7 @@ export default function CabangPage() {
               </td>
             </tr>
           ))}
-          {shown.length === 0 && <tr><td colSpan={9} style={{ textAlign: 'center', padding: 40 }} className="muted">Tidak ada data yang cocok. Ubah pencarian atau filter.</td></tr>}
+          {shown.length === 0 && <tr><td colSpan={shopOn ? 9 : 8} style={{ textAlign: 'center', padding: 40 }} className="muted">Tidak ada data yang cocok. Ubah pencarian atau filter.</td></tr>}
         </tbody></table></div>{pg.bar}
       </div>
 
@@ -104,12 +106,14 @@ export default function CabangPage() {
             {fld('bankAccount', 'Nomor rekening', { mode: 'numeric' })}
             <div className="fld" style={{ gridColumn: '1/-1' }}><label className="lbl" htmlFor="fd-address">Alamat</label><textarea className="inp" id="fd-address" readOnly={!sa} value={form.f.address} onChange={(e) => set({ address: e.target.value })} /></div>
           </div>
+          {shopOn && <>
           <h3 className="h3" style={{ margin: '6px 0 0' }}>Toko online</h3>
           <p className="hint" style={{ margin: 0 }}>Toko online memilih cabang terdekat yang lokasinya terisi dan pelanggan berada dalam radiusnya. Titik lokasi: buka Google Maps, klik kanan lokasi toko, salin angka lat, lng.</p>
           <div className="grid2">
             {fld('lat', 'Latitude', { mode: 'decimal' })}{fld('lng', 'Longitude', { mode: 'decimal' })}{fld('radiusKm', 'Radius layanan (km)', { mode: 'decimal' })}
             <div className="fld" style={{ justifyContent: 'flex-end' }}><Switch checked={form.f.ecom === '1'} disabled={!sa} onChange={(v) => set({ ecom: v ? '1' : '0' })} label="Melayani toko online" /></div>
           </div>
+          </>}
           {err && <p role="alert" className="alert">{err}</p>}
         </Drawer>
       )}
@@ -131,7 +135,7 @@ export default function CabangPage() {
             {sync.d && sync.d.overrides === 0
               ? <button className="btn btn-blue" onClick={() => { setSync(null); setMsg({ t: `${short(sync.b.name)} sudah sama dengan pusat`, ok: true }); }}>Kembali ke Data Cabang</button>
               : <button className="btn btn-blue withic" disabled={!sync.d || sync.busy} onClick={() => { setSync({ ...sync, busy: true }); void api<{ removed: number }>(`/branches/${sync.b.id}/sync-prices`, { method: 'POST' }).then((r) => { setSync(null); setMsg({ t: `Sinkron selesai: ${short(sync.b.name)} sudah sama dengan pusat (${r.removed} harga khusus dihapus)`, ok: true }); void load(); window.scrollTo({ top: 0, behavior: 'smooth' }); }).catch((e: Error) => { setSync({ ...sync, busy: false }); setMsg({ t: e.message, ok: false }); }); }}><I n="refresh" />{sync.busy ? 'Menyinkron…' : 'Sinkronkan sekarang'}</button>}</>}>
-          <p className="muted" style={{ margin: 0 }}>Nama, kode, satuan, dan harga barang di cabang ini disamakan dengan <b>Master Barang (pusat)</b>. Semua harga khusus cabang dihapus, jadi kasir, kiosk, dan toko online cabang ini langsung memakai harga pusat. Stok tidak berubah.</p>
+          <p className="muted" style={{ margin: 0 }}>Nama, kode, satuan, dan harga barang di cabang ini disamakan dengan <b>Master Barang (pusat)</b>. Semua harga khusus cabang dihapus, jadi kasir, kiosk{shopOn ? ', dan toko online' : ''} cabang ini langsung memakai harga pusat. Stok tidak berubah.</p>
           {!sync.d ? <p className="muted">Memeriksa selisih harga…</p>
             : sync.d.overrides === 0 ? <div className="warnbox" style={{ background: 'var(--success-50)', color: 'var(--success)' }}>Cabang ini sudah sama persis dengan pusat. Tidak ada yang perlu disinkron.</div>
             : <>

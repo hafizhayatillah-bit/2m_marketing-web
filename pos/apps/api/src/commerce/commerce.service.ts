@@ -8,7 +8,7 @@ import { roundUp100, unitPriceFor, withBranchPrice } from '../master/pricing';
 import { invoiceNo, subtotalOf, totalWithRounding } from '../sales/sales-rules';
 import { canOrder, deliveryFee, hashCode, needsRefund, newPairCode, nearestBranch, pairAttempt, type OrderStatus, type PairLock, type PayState } from './commerce-rules';
 import { PaymentFactory } from './payment.provider';
-import { paperMmOf, storeFor, type StoreCfg } from './store-rules';
+import { paperMmOf, shopEnabled, storeFor, type StoreCfg } from './store-rules';
 import { DEFAULT_LOCK_TTL_MIN } from '../stock/stock-rules';
 import type { Order as OrderRow, Payment as PaymentRow } from '../generated/prisma/client';
 
@@ -27,7 +27,7 @@ export interface OrderInput {
 
 export { DEFAULT_STORE, type StoreCfg } from './store-rules';
 export interface Zone { id: string; branchId: string; name: string; fee: number; freeAbove: number }
-/** Tampilan katalog per produk (Toko Online › Katalog Online). Default: tampil di online & kiosk. */
+/** Tampilan katalog per produk (Kiosk › Katalog Kiosk). Default: tampil di online & kiosk. */
 export interface CatItem { online?: boolean; kiosk?: boolean; title?: string; desc?: string }
 
 const PAIR_CODE_VALID_HOURS = 24;
@@ -48,11 +48,17 @@ export class CommerceService {
       store: cfg,
       zones: (store.zones ?? []).filter((z) => !branchId || z.branchId === branchId),
       banners: ((m.get('shop_banners') ?? []) as { title: string; text: string; active: boolean }[]).filter((b) => b.active),
-      enabled: m.get('shop_enabled') !== false,
+      enabled: shopEnabled(m.get('shop_enabled')),
       flat: Number(m.get('shop_delivery_flat') ?? 10000),
       freeAbove: Number(m.get('shop_free_delivery_above') ?? 0),
       buffer: Number(m.get('shop_ecom_buffer') ?? 5),
     };
+  }
+
+  /** Apakah toko online bawaan buka (setelan `shop_enabled`)? Dipakai `ShopOpenGuard` untuk menutup `/api/shop/*`. */
+  async shopOpen(): Promise<boolean> {
+    const row = await this.prisma.setting.findUnique({ where: { key: 'shop_enabled' } });
+    return shopEnabled(row?.value);
   }
 
   // ---------- Katalog ----------

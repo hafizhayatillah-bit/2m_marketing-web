@@ -27,6 +27,8 @@ export default function TokoPage() {
   const [near, setNear] = useState<Near | null>(null);
   const [locMsg, setLocMsg] = useState('');
   const [cfg, setCfg] = useState<Cfg>({ enabled: true, flat: 0, freeAbove: 0 });
+  // null = belum tahu. Toko online bawaan mati secara bawaan (WP-10): API /shop/* menjawab 404, dan halaman ini menampilkan "Belum tersedia".
+  const [tutup, setTutup] = useState<boolean | null>(null);
   const [prods, setProds] = useState<Prod[]>([]);
   const [q, setQ] = useState('');
   const [cart, setCart] = useState<Line[]>([]);
@@ -38,7 +40,7 @@ export default function TokoPage() {
   const key = useRef(typeof crypto !== 'undefined' ? crypto.randomUUID() : '');
 
   useEffect(() => {
-    void jf<Cfg>('/shop/settings').then(setCfg).catch(() => undefined);
+    void jf<Cfg>('/shop/settings').then((c) => { setCfg(c); setTutup(false); }).catch(() => setTutup(true));
     try { const s = localStorage.getItem('shop-order'); if (s) { const o = JSON.parse(s) as { number: string; phone: string }; setTrack({ number: o.number, phone: o.phone }); void jf<Order>(`/shop/orders/${o.number}?phone=${o.phone}`).then(setOrder).catch(() => undefined); } } catch { /* abaikan */ }
   }, []);
 
@@ -106,7 +108,14 @@ export default function TokoPage() {
     </div>
   );
 
-  if (!cfg.enabled || cfg.store?.online === false) return shell(<section className="panel" style={{ maxWidth: 640, margin: '20px auto', textAlign: 'center' }}><h1 className="h1">Toko online sedang tutup</h1><p className="muted">Silakan kembali lagi nanti.</p></section>);
+  const polos = (isi: React.ReactNode) => (
+    <div className="shop">
+      <header className="shead"><div className="row" style={{ gap: 10, flexWrap: 'nowrap' }}><img src="/logo-2m.png" width={34} height={34} style={{ borderRadius: 7 }} alt="Logo 2M Sembako" /><b style={{ fontSize: 16 }}>2M Sembako</b></div></header>
+      <main className="sbody">{isi}</main>
+    </div>
+  );
+  if (tutup === null) return polos(<p className="muted" style={{ textAlign: 'center', marginTop: 40 }}>Memuat…</p>);
+  if (tutup || !cfg.enabled || cfg.store?.online === false) return polos(<section className="panel" style={{ maxWidth: 640, margin: '20px auto', textAlign: 'center' }}><h1 className="h1">Belum tersedia</h1><p className="muted">Toko online belum dibuka. Silakan kembali lagi nanti.</p></section>);
 
   if (order) {
     const steps = ['MENUNGGU_BAYAR', 'DIBAYAR', 'DISIAPKAN', order.fulfilment === 'ANTAR' ? 'DIKIRIM' : 'SIAP_DIAMBIL'];

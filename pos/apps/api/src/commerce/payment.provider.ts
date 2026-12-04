@@ -15,7 +15,7 @@ export interface PaymentProvider {
   verifyKey(): Promise<boolean>;
 }
 
-/** Konfigurasi gateway disimpan di Global Settings (key `payment_gateway`), diisi dari menu Toko Online › Pengaturan Toko. */
+/** Konfigurasi gateway disimpan di Global Settings (key `payment_gateway`), diisi dari menu Kiosk › Pengaturan Kiosk & Pembayaran. */
 export interface GatewayConfig {
   provider: 'manual' | 'midtrans' | 'xendit';
   midtrans: { serverKey: string; clientKey: string; env: 'sandbox' | 'production' };
@@ -107,7 +107,7 @@ class ManualProvider implements PaymentProvider {
 export class PaymentFactory {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Konfigurasi aktif: dari Pengaturan Toko; bila kosong, dari .env (PAYMENT_PROVIDER, MIDTRANS_*, XENDIT_*). */
+  /** Konfigurasi aktif: dari Pengaturan Kiosk & Pembayaran; bila kosong, dari .env (PAYMENT_PROVIDER, MIDTRANS_*, XENDIT_*). */
   async config(): Promise<GatewayConfig> {
     const row = await this.prisma.setting.findUnique({ where: { key: 'payment_gateway' } });
     const v = (row?.value ?? {}) as Partial<GatewayConfig>;
@@ -122,11 +122,11 @@ export class PaymentFactory {
 
   build(c: GatewayConfig, kind = c.provider): PaymentProvider {
     if (kind === 'midtrans') {
-      if (!c.midtrans.serverKey) throw new BadRequestException('Server Key Midtrans belum diisi di Pengaturan Toko');
+      if (!c.midtrans.serverKey) throw new BadRequestException('Server Key Midtrans belum diisi di Kiosk › Pengaturan Kiosk & Pembayaran');
       return new MidtransProvider(c.midtrans.serverKey, c.midtrans.env === 'production' ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com');
     }
     if (kind === 'xendit') {
-      if (!c.xendit.secretKey) throw new BadRequestException('Secret Key Xendit belum diisi di Pengaturan Toko');
+      if (!c.xendit.secretKey) throw new BadRequestException('Secret Key Xendit belum diisi di Kiosk › Pengaturan Kiosk & Pembayaran');
       return new XenditProvider(c.xendit.secretKey);
     }
     return new ManualProvider(c.manualQrisUrl);
