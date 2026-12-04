@@ -11,11 +11,13 @@ Dibuat: 4 Desember 2026. Dieksekusi per sesi dengan perintah `/wp <nomor>` (cont
 | 3 | **Tidak dipakai lagi:** `kiosk-web/` dan `admin-pos-web/` di project ini, endpoint FastAPI `kiosk` dan `admin_pos`, serta web2m-kiosk punya manager. |
 | 4 | **Kode 2m-sembako-pos disalin ke repo ini** (`hafizhayatillah-bit/2m_marketing-web`) di folder `pos/`. Asal salinan: 2m-sembako-pos v29.7, commit `031b25c`. Riwayat git manager tidak ikut. |
 | 5 | **Website marketing tetap FastAPI** di repo ini, tapi **data produknya dibaca dari 2m-sembako-pos**. |
-| 6 | **Render tetap akun dan service yang sekarang.** Service `2m-sembako-api` (website) tidak dipindah. POS ditambahkan sebagai service baru di akun Render yang sama, dari repo yang sama, lewat `render.yaml` di root repo ini. |
-| 7 | **Database: Supabase yang sekarang**, POS memakai schema Postgres terpisah (`pos`). Tidak membuat database Render baru. |
+| 6 | **Render tetap web service yang sekarang, tidak ada web service baru.** `2m-sembako-api` (domain `2msembako.id`, tagihan sama) diganti runtime-nya ke Docker. Isinya satu container: FastAPI (website marketing, admin website, API website) dan NestJS (API POS) di belakang proxy Caddy. Bagian depan POS (kasir, back office, kiosk) menjadi **static site** Render yang gratis. Website marketing **tetap di web service**, bukan static site, karena SEO-nya dirender server (`/news/{id}`, `/sitemap.xml`, `robots.txt`, URL bersih) dan sudah terindeks di Google Search Console. Semua diatur lewat `render.yaml` di root repo ini (WP-03). |
+| 7 | **Database: Supabase yang sekarang**, POS memakai schema Postgres terpisah (`pos`). Tidak membuat database Render baru. Website dan POS login dengan **user database berbeda**: `web_app` hanya di `public`, `pos_app` hanya di `pos`. |
 | 8 | **Data lama tidak dipindah** (isinya demo). POS mulai bersih: produk diimpor lewat Excel, stok dari opname. |
 | 9 | **Jatibening Baru baru pindah setelah semua WP sebelum WP-13 selesai** dan diuji. Sampai saat itu kiosk lama (`kiosk-web`) tetap jalan. |
 | 10 | **Toko online bawaan 2m-sembako-pos tidak dipakai**, karena nanti ada online shopping sendiri. Fiturnya dimatikan dan disembunyikan, kodenya tidak dihapus (WP-10). |
+| 11 | **Pengaman supaya pembobolan website tidak membuka POS:**<br>1. User database terpisah (keputusan #7).<br>2. FastAPI dan NestJS jalan sebagai user Linux berbeda. Masing-masing hanya menerima env miliknya; env POS di Render berawalan `POS_`.<br>3. POS di domain sendiri (static site), jadi cookie sesi POS tidak terbaca dari `2msembako.id`.<br>4. Proxy hanya membuka `/pos-api/*` ke NestJS.<br>5. Kode kasir lama dihapus dari FastAPI (WP-14).<br>Pengaman 1–4 dipasang di WP-03 dan dicek di WP-12. |
+| 12 | **Admin:** back office POS (produk, stok, kasir, cabang) ada di aplikasi POS. Admin website (berita, konten) tetap di FastAPI. Sistem manajemen (gaji, aset) nanti jadi proyek terpisah, di luar plan ini. |
 
 Rujukan fitur swalayan: [docs/tambahan-kiosk-2m-sembako-pos.md](docs/tambahan-kiosk-2m-sembako-pos.md). Nomor `#0`–`#12` di plan ini merujuk ke dokumen itu.
 
@@ -27,7 +29,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 |---|---|---|---|---|---|
 | 01 | Impor 2m-sembako-pos ke `pos/` + build & tes lokal | – | Sonnet 5.5 | medium | ✅ |
 | 02 | Database: schema `pos` di Supabase + migrasi Prisma | 01 | Opus 5.5 | high | ✅ |
-| 03 | Render: tambah service POS di `render.yaml` + deploy | 02 | Sonnet 5.5 | high | 🟨 |
+| 03 | Render: satu web service Docker + static site POS | 02 | Opus 5.5 | high | ⬜ ulang |
 | 04 | Sakelar swalayan per cabang + `GET /kiosk/config` (#0) | 01 | Opus 5.5 | medium | ⬜ |
 | 05 | Kunci layar (#1) + paket setup PC toko (#5) | 04 | Sonnet 5.5 | high | ⬜ |
 | 06 | Kiosk offline (#2) + sinyal hidup & katalog berkala (#9) | 04 | Opus 5.5 | high | ⬜ |
@@ -36,12 +38,14 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 09 | UX kiosk semua cabang (#6, #7, #8, #10, #12) | 01 | Sonnet 5.5 | high | ⬜ |
 | 10 | Matikan toko online bawaan POS | 04 | Sonnet 5.5 | high | ⬜ |
 | 11 | Website membaca produk dari POS | 03, 10 | Opus 5.5 | high | ⬜ |
-| 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | medium | ⬜ |
+| 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | high | ⬜ |
 | 13 | Peralihan Jatibening Baru (runbook + hari H) | 12 | Sonnet 5.5 | medium | ⬜ |
 | 14 | Pensiunkan kiosk-web, admin-pos-web, kode FastAPI kasir | 13 | Opus 5.5 | medium | ⬜ |
-| 15 | Revisi dokumen blueprint & README | 14 | Sonnet 5.5 | low | ⬜ |
+| 15 | Revisi dokumen blueprint & README | 14 | Sonnet 5.5 | medium | ⬜ |
 
 Status: ⬜ belum · 🟨 sedang / sebagian · ✅ selesai · ⛔ terhambat (lihat catatan di WP).
+
+**WP-03 diulang (4 Des):** percobaan pertama memakai 2 web service baru. Itu bertentangan dengan keputusan #6, jadi susunannya diganti dan belum pernah di-deploy. Render belum tersentuh. Jalankan lagi `/wp 3` dengan Opus 5.5 effort high.
 
 **Urutan yang disarankan:** 01 → 02 → 03 → 04, lalu 05–09 (urutannya bebas, masing-masing butuh 04 kecuali 09) → 10 → 11 → 12 → 13 → 14 → 15.
 WP-04 sampai WP-10 mengubah file yang sama (`pos/apps/web/src/app/kiosk/page.tsx`, `admin/toko/page.tsx`, `commerce.service.ts`), jadi **kerjakan satu per satu, jangan paralel**.
@@ -62,6 +66,16 @@ WP-04 sampai WP-10 mengubah file yang sama (`pos/apps/web/src/app/kiosk/page.tsx
 6. Di akhir: perbarui tabel Status + "Catatan" WP di file ini, commit di branch WP (pesan commit bahasa Indonesia), lalu laporkan. **Merge ke `main` dan push hanya kalau user minta.**
 7. Kode di `pos/` mengikuti gaya 2m-sembako-pos: TypeScript, NestJS, Prisma, Next.js App Router, CSS di `preview.css` / `globals.css`, teks UI bahasa Indonesia.
 8. Folder `2m-sembako-pos/` dan `web2m-kiosk/` di root adalah **salinan rujukan lokal**, bukan bagian repo. Jangan diubah.
+9. **Web POS (`pos/apps/web`) wajib tetap bisa diekspor statis** (mulai WP-03, karena di-deploy sebagai static site). Jangan memakai fitur server Next.js:
+   - server action (`'use server'`);
+   - `route.ts`;
+   - `middleware.ts`;
+   - `next/headers` / `cookies()`;
+   - `redirect()` di server component;
+   - rute dinamis tanpa `generateStaticParams`;
+   - `rewrites`/`headers` di `next.config.ts`.
+   
+   Data diambil di sisi client lewat `/api/*`. Setiap WP yang mengubah web POS menjalankan `npm run build -w apps/web` (di `pos/`) sebelum commit, dan build harus menghasilkan `apps/web/out/` tanpa error.
 
 ---
 
@@ -139,53 +153,110 @@ WP-04 sampai WP-10 mengubah file yang sama (`pos/apps/web/src/app/kiosk/page.tsx
 
 ---
 
-## WP-03 · Render: tambah service POS di `render.yaml` + deploy
-**Model:** Sonnet 5.5 · effort high · **Butuh:** 02
+## WP-03 · Render: satu web service Docker + static site POS
+**Model:** Opus 5.5 · effort high · **Butuh:** 02
 
-**Tujuan:** POS jalan di akun Render yang sekarang, dari repo ini, **tanpa mengubah** service website `2m-sembako-api`.
+**Tujuan:** POS jalan **di service Render yang sekarang** (`2m-sembako-api`, domain `2msembako.id`), tanpa web service baru. Bagian depan POS menjadi **static site** (gratis). Website tetap persis sama untuk pengunjung dan Google. Pembobolan website tidak otomatis membuka POS.
+
+**Susunan akhir**
+
+| Di Render | Isi | Keterangan |
+|---|---|---|
+| **`2m-sembako-api`** (service yang sama, runtime diganti `python` → `docker`) | Satu container berisi: **Caddy** (proxy, satu-satunya yang membuka `$PORT`), **FastAPI** (website marketing, admin website, API website) di `127.0.0.1:8001`, **NestJS** (API POS) di `127.0.0.1:4000` | Domain `2msembako.id` tetap di sini. URL website, `/news/{id}`, `/sitemap.xml`, dan `robots.txt` tidak berubah. |
+| **`2m-pos-web`** (static site baru, gratis) | Hasil ekspor statis Next.js POS: kasir, back office, kiosk | Rewrite `/api/*` → `https://2msembako.id/pos-api/*`. Domain sendiri: `<nama>.onrender.com` atau `pos.2msembako.id`, **bukan** path di `2msembako.id`. |
+
+Rute di Caddy:
+- `/pos-api/*` → NestJS, dengan awalan diganti jadi `/api/*`;
+- semua alamat lain → FastAPI, persis seperti sekarang.
+
+**Branch:** lanjutkan di `wp-03-render-pos`. Isinya percobaan pertama dengan susunan lama (2 service baru), belum di-merge dan belum di-deploy. Ambil yang masih berguna (verifikasi Dockerfile API, migrasi saat start, `docs/deploy-pos-render.md`), lalu ganti susunannya.
 
 **Langkah**
-1. Edit `render.yaml` root. Entry `2m-sembako-api` **tidak diubah**, kecuali menambah `buildFilter` supaya perubahan di `pos/` tidak memicu deploy ulang website:
-   ```yaml
-   buildFilter:
-     ignoredPaths: ["pos/**", "docs/**", "plan.md"]
-   ```
-2. Tambah dua service baru (nama **harus beda** dari `2m-sembako-api`):
-   - `2m-pos-api`: `runtime: docker`, `dockerfilePath: ./pos/apps/api/Dockerfile`, `dockerContext: ./pos`, `healthCheckPath: /api/health`, region singapore, `buildFilter.paths: ["pos/apps/api/**", "pos/package*.json"]`.
-   - `2m-pos-web`: `runtime: docker`, `dockerfilePath: ./pos/apps/web/Dockerfile`, `dockerContext: ./pos`, `buildFilter.paths: ["pos/apps/web/**", "pos/package*.json"]`, env `API_INTERNAL_URL` mengarah ke `2m-pos-api`.
-   - Env diambil dari `render.yaml` POS lama (`pos/ASAL.md`): `DATABASE_URL` (sync: false, Supabase + `schema=pos`), `SESSION_TTL_HOURS`, `LOGIN_*`, `SEED_ADMIN_*` (password sync: false), `SEED_DEMO_USERS=false`, `CORS_ORIGINS`, `PAYMENT_PROVIDER=manual`, `MANUAL_QRIS_IMAGE_URL`.
-   - **Tanpa** blok `databases:`, karena memakai Supabase.
-   - Plan: `starter` (berbayar) untuk keduanya, supaya tidak tidur saat toko buka. Tulis perkiraan biaya bulanan di laporan; user yang memutuskan.
-3. Cek Dockerfile dengan `dockerContext: ./pos`: path `COPY` di kedua Dockerfile relatif ke root POS, jadi seharusnya tetap jalan. Uji dengan `docker build -f pos/apps/api/Dockerfile pos` dan yang web.
-4. Tulis `docs/deploy-pos-render.md`: langkah **[USER]** di dashboard Render, yaitu:
-   - kalau service lama dibuat lewat Blueprint: sync Blueprint, lalu isi env yang `sync: false`;
-   - kalau service lama dibuat manual: New → Web Service dua kali dengan setelan persis seperti di `render.yaml`;
-   - cek `2m-sembako-api` **tidak** ikut dibuat ulang atau berubah setelan.
-5. **[USER]** Jalankan deploy. Claude membantu membaca log kalau gagal (user menempelkan lognya).
-6. Login Superadmin di URL `2m-pos-web`, lalu langsung ganti password.
+
+*A. Ekspor statis web POS* (`pos/apps/web`, catat di `pos/ASAL.md`)
+1. `next.config.ts`: `output: 'export'`, `trailingSlash: true`, `images.unoptimized: true`. Hapus `rewrites()` dan `headers()`; fungsinya dipindah ke setelan static site Render (langkah 9).
+2. `src/app/page.tsx`: `redirect('/dashboard')` (server) diganti redirect di sisi client.
+3. `src/app/(admin)/[...slug]/page.tsx` (halaman "segera hadir"): tambah `generateStaticParams` dari daftar menu (`src/lib/menu.ts`), atau ganti dengan `not-found` yang menampilkan pesan yang sama.
+4. Cek tidak ada fitur server lain (`next/headers`, server action, `route.ts`, middleware). Dicek 4 Des: tidak ada, semua halaman `'use client'`.
+5. `npm run build -w apps/web` menghasilkan `pos/apps/web/out/`. Tampilan **tidak boleh berubah**; bandingkan beberapa halaman dengan versi `next start`.
+
+*B. Satu container untuk website + API POS*
+6. `Dockerfile` baru di **root repo** (multi-stage):
+   - stage build API POS (pakai ulang langkah di `pos/apps/api/Dockerfile`: `npm ci`, `prisma generate`, `nest build`);
+   - stage dependensi Python (`requirements.txt`);
+   - image akhir berisi Python + Node ≥ 24 + Caddy (binary dari image resmi `caddy`), dengan dua user Linux: **`web`** (FastAPI) dan **`pos`** (NestJS). Folder kode masing-masing hanya bisa dibaca pemiliknya.
+7. `docker/entrypoint.sh` (jalan sebagai root, lalu menurunkan hak akses):
+   1. Pisahkan env: semua env berawalan `POS_` diberikan ke NestJS **tanpa awalan** (`POS_DATABASE_URL` → `DATABASE_URL`). FastAPI menerima env lainnya **tanpa satu pun** `POS_*`. Jalankan dengan `env -i` + `setpriv`/`su-exec` sebagai user masing-masing.
+   2. Migrasi sebelum start: `alembic upgrade head` (sebagai `web`), lalu `prisma migrate deploy` + seed (sebagai `pos`).
+   3. Jalankan FastAPI (`uvicorn ... --host 127.0.0.1 --port 8001`), NestJS (`PORT=4000`, host `127.0.0.1`), dan Caddy (`:$PORT`).
+   4. `wait -n`: kalau salah satu proses mati, container keluar supaya Render me-restart-nya. Jangan biarkan setengah hidup.
+8. `docker/Caddyfile`:
+   - rute seperti di tabel di atas;
+   - header `X-Robots-Tag: noindex` untuk `/pos-api/*`;
+   - batas ukuran body;
+   - `X-Forwarded-*` diteruskan supaya rate limit di FastAPI dan NestJS membaca IP asli.
+   
+   Tambah `Disallow: /pos-api/` di `robots.txt` (`app/routers/pages.py`).
+
+*C. `render.yaml`*
+9. Ganti entry `2m-sembako-api`:
+   - `runtime: docker`, `dockerfilePath: ./Dockerfile`, `dockerContext: .`;
+   - hapus `buildCommand`/`startCommand`;
+   - `healthCheckPath` ke endpoint FastAPI yang sudah ada;
+   - **plan tetap `starter`** dulu;
+   - `buildFilter.ignoredPaths: ["pos/apps/web/**", "docs/**", "plan.md", "kiosk-web/**", "admin-pos-web/**"]`;
+   - env website lama tetap;
+   - env POS ditambahkan dengan awalan `POS_`: `POS_DATABASE_URL` (sync: false, lihat langkah 11), `POS_SESSION_TTL_HOURS`, `POS_LOGIN_*`, `POS_SEED_ADMIN_*` (password sync: false), `POS_SEED_DEMO_USERS=false`, `POS_PAYMENT_PROVIDER=manual`, `POS_MANUAL_QRIS_IMAGE_URL`, `POS_CORS_ORIGINS`.
+   
+   Tambah static site `2m-pos-web`:
+   - `runtime: static`, `buildCommand: cd pos && npm ci && npm run build -w apps/web`, `staticPublishPath: ./pos/apps/web/out`;
+   - `buildFilter.paths: ["pos/apps/web/**", "pos/package*.json"]`;
+   - `routes`: rewrite `/api/*` → `https://2msembako.id/pos-api/*`;
+   - `headers`:
+     - semua path: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `X-Robots-Tag: noindex`;
+     - `/sw.js`: `Cache-Control: no-cache`.
+   
+   Hapus entry `2m-pos-api` dan `2m-pos-web` (docker) dari percobaan pertama.
+
+*D. Keamanan database* (pengaman #1; Supabase)
+10. Siapkan SQL di `docs/deploy-pos-render.md`. **[USER]** menjalankannya di Supabase SQL Editor:
+    - role **`pos_app`** (login, password kuat): pemilik schema `pos` dan semua tabelnya, **tanpa** hak di `public`;
+    - role **`web_app`** (login): pemilik tabel website di `public` (`ALTER TABLE ... OWNER TO web_app`, termasuk `alembic_version` dan sequence), **tanpa** hak di schema `pos` (`REVOKE ALL ON SCHEMA pos FROM web_app, PUBLIC`);
+    - cek tabel di `public` yang dipakai fitur Supabase lain sebelum dipindah pemiliknya;
+    - siapkan juga SQL rollback.
+11. `POS_DATABASE_URL` memakai user `pos_app`; `DATABASE_URL` website diganti memakai user `web_app`. Keduanya tetap Session Pooler. Uji dulu di lokal dengan Postgres 17 + role yang sama sebelum diterapkan di Supabase.
+
+*E. Uji lokal sebelum deploy*
+12. `docker build -t 2m-all .` lalu jalankan dengan Postgres lokal (dua role seperti langkah 10). Cek:
+    - website (`/`, `/product`, `/news`, `/news/<id>`, `/sitemap.xml`, `/robots.txt`, `/admin`) sama seperti sekarang;
+    - `/pos-api/health` 200;
+    - `cat /proc/<pid FastAPI>/environ` **tidak** berisi `POS_` atau `DATABASE_URL` POS;
+    - user `web_app` gagal `select` tabel di schema `pos`;
+    - `docker stats`: memori total setelah idle dan setelah beberapa request. **Kalau di atas ±400 MB**, laporkan ke user (plan starter 512 MB, mungkin perlu naik plan di service yang sama).
+13. Static site lokal: `npx serve pos/apps/web/out` + proxy `/api` ke container. Login, buka kasir dan back office, lalu cek cookie sesi tersimpan untuk host static site.
+
+*F. Deploy* **[USER]**, dipandu di `docs/deploy-pos-render.md`
+14. Urutan:
+    1. role database (langkah 10);
+    2. isi env baru di `2m-sembako-api` (`POS_*`, `DATABASE_URL` baru);
+    3. merge ke `main`;
+    4. Blueprint sync (atau Settings → ubah runtime ke Docker, kalau service dibuat manual);
+    5. tunggu deploy hijau;
+    6. buat static site `2m-pos-web`.
+15. Rencana mundur: kembalikan entry `2m-sembako-api` ke versi lama (`runtime: python` + `buildCommand`/`startCommand` lama; simpan di dokumen) dan `DATABASE_URL` lama, lalu sync. Website kembali seperti sebelum WP-03.
+16. Login Superadmin di URL static site, langsung ganti password. Cek website produksi (beranda, satu artikel, sitemap) dan Search Console → Inspeksi URL untuk satu artikel.
 
 **Selesai jika**
-- `docker build` kedua Dockerfile lolos lokal.
-- Setelah deploy: `https://<2m-pos-api>/api/health` OK, login di `2m-pos-web` berhasil, dan website marketing masih normal.
-- Domain/URL kedua service dicatat di bagian Catatan WP ini (tanpa rahasia).
+- Lokal: semua cek di langkah 12–13 lolos; `npm test` di `pos/` dan `pytest` lolos.
+- Produksi: website `2msembako.id` normal (URL, judul artikel, sitemap sama); `https://2msembako.id/pos-api/health` OK; login POS di static site berhasil.
+- URL static site dan angka memori container dicatat di Catatan (tanpa rahasia).
 
 **Catatan**
-- Kalau mau domain sendiri (mis. `pos.<domain>`), atur di Render → Custom Domains; tidak wajib untuk WP ini.
-- **Sisi repo selesai 4 Des 2026; deploy (langkah 5–6) belum, menunggu [USER]** → status 🟨. Ubah ke ✅ setelah deploy lolos dan URL dicatat di bawah.
-- **Yang dikerjakan:**
-  - `render.yaml`: `2m-sembako-api` hanya ditambah `buildFilter.ignoredPaths` (`pos/**`, `docs/**`, `plan.md`). Ditambah `2m-pos-api` dan `2m-pos-web` (docker, starter, singapore, `dockerContext: ./pos`, `buildFilter.paths` masing-masing). Tanpa blok `databases:`. Sintaks YAML sudah dicek.
-  - `PORT=4000` dikunci di API, dan `API_INTERNAL_URL=http://2m-pos-api:4000` ditulis literal di web. Jadi tidak perlu `fromService`, dan alamat jaringan privat pasti.
-  - `docs/deploy-pos-render.md`: langkah **[USER]** cara Blueprint dan cara manual, tabel env, urutan deploy, verifikasi, tabel galat.
-- **Perubahan di `pos/`:** default `ARG API_INTERNAL_URL` di `pos/apps/web/Dockerfile` jadi `http://2m-pos-api:4000` (sebelumnya `http://api:4000`; docker-compose tetap menimpanya). Alasannya: rewrite Next.js dipanggang saat build, dan saya tidak bisa memastikan Render meneruskan env service sebagai build arg. Dengan default ini hasilnya benar dalam kedua kasus.
-- **Verifikasi lokal:**
-  - `docker build` API dan web lolos dengan `dockerContext` `pos/`.
-  - Image API dijalankan terhadap Postgres kosong dengan `DATABASE_URL` berisi `?schema=pos&connection_limit=4`. CMD baru berjalan: migrasi awal terpasang, seed membuat 9 cabang, `/api/health` 200, `public` tetap 0 tabel. Ini menutup "belum diuji" dari WP-02 (sisanya hanya Supabase sungguhan).
-  - Image web (dibangun **tanpa** build arg) memakai jaringan docker dengan alias `2m-pos-api`: `/login` 200, `/api/health` lewat web 200, login lewat web 200. Jadi rantai web → API sama seperti di Render.
-  - `npm test` di `pos/`: 63 lolos.
-- **Biaya:** 2 service starter, perkiraan **sekitar US$14/bulan** tambahan (US$7 per service; cek harga Render terbaru). User yang memutuskan plan; ubah `plan:` di `render.yaml` kalau mau lain.
-- **Yang belum / perlu user:** langkah 4–6 di `docs/deploy-pos-render.md` (sync Blueprint atau buat service manual, isi env rahasia, deploy, login dan ganti password). Setelah itu catat URL di sini: `2m-pos-api`: _(isi)_, `2m-pos-web`: _(isi)_.
-- **Untuk dicatat:** region `2m-sembako-api` tidak ditulis di `render.yaml`, jadi mengikuti yang sudah ada di Render. Tidak masalah; jaringan privat hanya perlu `2m-pos-api` dan `2m-pos-web` sama-sama di Singapore. Cek juga lokasi project Supabase: kalau jauh dari Singapore, latensi database akan terasa.
-- **Saran WP-04:** tidak bergantung pada deploy ini (bisa dikerjakan lokal). WP-12 baru butuh POS hidup di Render.
+- Pengaman yang dipasang di WP ini: #1 user database terpisah, #2 user Linux dan env terpisah per proses, #3 POS di domain sendiri, #4 proxy hanya membuka `/pos-api/*`. Pengaman #5 (kode kasir lama dihapus dari FastAPI) ada di WP-14.
+- Batasnya: kalau penyerang berhasil jadi root di container, pemisahan proses bisa ditembus. Pemisahan total = API POS di web service sendiri (biaya tambahan); bisa jadi WP tambahan nanti.
+- Koneksi database: website maks 7 + POS maks 4 = 11 per container. Saat deploy, Render sempat menjalankan container lama dan baru bersamaan (±22). Cek Pool Size Session Pooler di Supabase; kalau kurang, kecilkan pool website atau POS.
+- Deploy website dan API POS jadi satu. Perubahan di `pos/apps/api/**` me-restart website juga, dan sebaliknya. Static site POS di-deploy terpisah.
+- **Catatan percobaan pertama (4 Des, susunan lama, di branch ini):** `docker build` API dengan `dockerContext: ./pos` lolos; CMD `migrate deploy` → seed → API jalan terhadap Postgres kosong (`?schema=pos&connection_limit=4`), `/api/health` 200, `public` tidak tersentuh; `npm test` 63 lolos. Default `ARG API_INTERNAL_URL` di `pos/apps/web/Dockerfile` sempat diubah ke `http://2m-pos-api:4000`; dengan ekspor statis, Dockerfile web tidak dipakai Render lagi.
 
 ---
 
@@ -225,7 +296,7 @@ WP-04 sampai WP-10 mengubah file yang sama (`pos/apps/web/src/app/kiosk/page.tsx
 1. `pos/apps/web/src/lib/kiosk-kunci.ts`: port `kunciKiosk({ bolehMuatUlang })`. Isinya: blokir klik kanan/tekan-lama, zoom, Ctrl+P/S/O/+/-/0, dan drag; fullscreen saat sentuhan pertama; Wake Lock yang diminta ulang setiap layar terlihat; reload harian jam 04.00 maksimal sekali per hari saat kiosk sepi. Fungsi mengembalikan pelepas listener.
 2. Panggil di `kiosk/page.tsx` **hanya kalau `swalayan`**. `bolehMuatUlang` = keranjang kosong dan tidak ada pesanan aktif.
 3. CSS kunci hanya lewat kelas `html.kiosk-kunci`, dipasang/dilepas oleh fungsi itu. Tidak ada aturan global.
-4. Salin `kiosk-web/setup/` ke `pos/setup/kiosk/`: `install-autostart.ps1`, `kiosk-watchdog.ps1`, `PANDUAN-PC-TOKO.md`. Ganti URL ke `https://<2m-pos-web>/kiosk` dan sesuaikan teks: pairing pakai kode 6 digit dari Admin → Perangkat Kiosk, bukan token di URL.
+4. Salin `kiosk-web/setup/` ke `pos/setup/kiosk/`: `install-autostart.ps1`, `kiosk-watchdog.ps1`, `PANDUAN-PC-TOKO.md`. Ganti URL ke `https://<URL static site 2m-pos-web>/kiosk` (dicatat di Catatan WP-03) dan sesuaikan teks: pairing pakai kode 6 digit dari Admin → Perangkat Kiosk, bukan token di URL.
 5. Bawa juga perubahan `kiosk-web/setup/` yang belum di-commit di working copy (lihat `git diff kiosk-web/setup`). Itu versi terbaru.
 
 **Selesai jika**
@@ -371,10 +442,10 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 
 **Langkah**
 1. POS: endpoint publik `GET /api/public/products` (tidak terpengaruh `shop_enabled`) → produk aktif: `{ code, name, description, image_url, category }`. Tanpa harga modal, stok, atau data internal. Rate limit + header cache (mis. 5 menit).
-2. FastAPI: `app/routers/products.py` mengambil dari POS (env `POS_API_URL`) dengan cache di memori 5 menit, lalu memetakan ke bentuk respons yang **sama** dengan sekarang supaya `product.js` tidak perlu banyak berubah. Kalau POS tidak bisa dihubungi, pakai cache terakhir; kalau tidak ada cache, kembalikan daftar kosong + log (website tidak boleh error 500).
+2. FastAPI: `app/routers/products.py` mengambil dari POS **lewat jalur internal container** (env `INTERNAL_POS_API_URL`, bawaan `http://127.0.0.1:4000/api`; lokal `http://localhost:4000/api`), tidak lewat internet atau Caddy. Nama env sengaja **tanpa** awalan `POS_`, karena env berawalan `POS_` tidak diteruskan ke FastAPI (keputusan #11). Pakai cache di memori 5 menit, lalu memetakan ke bentuk respons yang **sama** dengan sekarang supaya `product.js` tidak perlu banyak berubah. Kalau POS tidak bisa dihubungi, pakai cache terakhir; kalau tidak ada cache, kembalikan daftar kosong + log (website tidak boleh error 500).
 3. Produk unggulan: ganti `featured_products.product_id` (FK) menjadi `product_code` (string, kode barang POS) lewat migrasi Alembic baru. Data lama demo boleh dihapus. Endpoint publik featured menggabungkan dengan katalog POS berdasarkan kode. Admin website untuk produk unggulan memilih dari daftar produk POS.
 4. Admin produk FastAPI (`admin_products`): matikan menu tambah/ubah produk di admin website, ganti dengan tulisan "Produk dikelola di 2m-sembako-pos". Tabel `products` dan router lainnya baru dihapus di WP-14.
-5. `render.yaml`: tambah env `POS_API_URL` di `2m-sembako-api`. **[USER]** isi nilainya di Render.
+5. `render.yaml`: tidak perlu env baru, karena nilai bawaan sudah benar di container. Tambahkan `INTERNAL_POS_API_URL` ke `.env.example` website untuk lokal. FastAPI **hanya** memanggil endpoint publik ini, tidak memakai kredensial POS apa pun.
 6. Tes: unit test FastAPI untuk pemetaan dan fallback cache (`tests/`), plus tes POS untuk endpoint publik (tidak membocorkan modal/stok).
 
 **Selesai jika**
@@ -385,12 +456,12 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 ---
 
 ## WP-12 · Uji end-to-end di Render + perbaikan
-**Model:** Opus 5.5 · effort medium · **Butuh:** 03, 05–11
+**Model:** Opus 5.5 · effort high · **Butuh:** 03, 05–11
 
 **Tujuan:** semua alur dicoba di lingkungan Render sebelum Jatibening pindah.
 
 **Langkah**
-1. Merge semua branch WP ke `main` (minta izin user), deploy, lalu jalankan migrasi.
+1. Merge semua branch WP ke `main` (minta izin user) dan deploy. Migrasi Alembic dan Prisma jalan otomatis saat container start (WP-03); cek log deploy.
 2. Siapkan data uji di POS produksi: beberapa produk + stok di cabang uji. Jangan pakai Jatibening Baru dulu; pakai cabang **Pusat** dengan sakelar swalayan dinyalakan sementara.
 3. Checklist (tulis hasilnya di Catatan WP ini):
    - [ ] Login 3 peran: Kasir → layar kasir; Kepala Cabang → hanya cabangnya; Superadmin → semua.
@@ -401,6 +472,14 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
    - [ ] Website: halaman produk & unggulan dari POS; website tetap jalan saat POS mati.
    - [ ] Toko online POS mati: `/toko` dan `/api/shop/*` tidak bisa dipakai, menu "Toko Online" tidak ada.
    - [ ] Stok berkurang sesuai penjualan; laporan laba menampilkan transaksi kiosk.
+   - [ ] **Keamanan (keputusan #11):**
+     - proses FastAPI tidak memegang env `POS_*` (cek lewat Render Shell: `cat /proc/<pid>/environ`);
+     - user database `web_app` gagal membaca tabel di schema `pos`, dan `pos_app` gagal membaca `public`;
+     - `/pos-api/*` tanpa login ditolak untuk semua endpoint back office;
+     - hanya `/pos-api/*` yang diteruskan ke NestJS (`/api/...` di `2msembako.id` tetap milik FastAPI);
+     - static site POS mengirim `X-Robots-Tag: noindex`; cookie sesi POS hanya untuk domain static site.
+   - [ ] **SEO website tidak berubah:** beranda, `/product`, `/news`, satu `/news/<id>` (judul + canonical), `/sitemap.xml`, `/robots.txt` sama seperti sebelum WP-03. Search Console tidak menunjukkan error baru.
+   - [ ] Memori container dan jumlah koneksi Supabase saat jam ramai masih aman (angka dicatat).
 4. Perbaiki bug yang ditemukan (bug kecil langsung di WP ini; bug besar dicatat sebagai WP tambahan).
 5. Matikan lagi sakelar swalayan di cabang Pusat dan hapus data uji (atau tandai).
 
@@ -435,7 +514,8 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 1. Hapus folder `kiosk-web/` dan `admin-pos-web/`.
 2. FastAPI: hapus `app/routers/kiosk.py`, `app/routers/admin_pos.py`, `app/services/kiosk_orders.py`, `app/services/stock.py`, `app/payments/`, model `kiosk.py` dan `expense.py`, `app/admin_session.py` (kalau hanya dipakai admin POS), `scripts/seed_kiosk.py`, serta penyajian `/kiosk` dan `/admin-pos` di `app/main.py`. Sebelum menghapus, cari setiap pemakaian (`grep`) supaya tidak ada yang tertinggal atau rusak.
 3. Migrasi Alembic baru: hapus tabel `orders`, `order_items`, `payments`, `stock_movements`, `branch_stock`, `expenses`, serta tabel/kolom produk yang tidak dipakai website lagi setelah WP-11. **[USER]** setujui daftar tabel sebelum migrasi dijalankan di produksi.
-4. `render.yaml`: hapus env kasir lama dari `2m-sembako-api` (`KIOSK_*`, `PAYMENT_PROVIDER`, `ADMIN_SESSION_SECRET` kalau tidak dipakai). **[USER]** hapus juga di dashboard Render.
+4. `render.yaml`: hapus env kasir lama dari `2m-sembako-api` (`KIOSK_*`, `PAYMENT_PROVIDER`, `ADMIN_SESSION_SECRET` kalau tidak dipakai). Env `POS_*` **jangan** dihapus. **[USER]** hapus juga di dashboard Render.
+   Cek juga `buildFilter.ignoredPaths` di `render.yaml`: hapus `kiosk-web/**` dan `admin-pos-web/**` yang sudah tidak ada.
 5. `.claude/launch.json`: hapus konfigurasi `kiosk-local` dan yang terkait.
 
 **Selesai jika**
@@ -446,12 +526,17 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 ---
 
 ## WP-15 · Revisi dokumen blueprint & README
-**Model:** Sonnet 5.5 · effort low · **Butuh:** 14
+**Model:** Sonnet 5.5 · effort medium · **Butuh:** 14
 
 **Langkah**
 1. `docs/blueprint-ekspansi-sistem-manajemen.md` dan `docs/catatan-pertanyaan-terbuka.md`: ganti asumsi kasir FastAPI (`kasir-api`, skema kasir di `public`) dengan 2m-sembako-pos (`pos/`, schema `pos`). Tandai bagian yang sudah tidak berlaku, jangan dihapus diam-diam.
 2. Tandai `docs/port-kiosk-web-ke-web2m-kiosk.md` sebagai **usang**. Di `docs/tambahan-kiosk-2m-sembako-pos.md`, tandai poin yang selesai beserta nomor WP-nya.
-3. README root: struktur repo baru (website FastAPI + `pos/`), cara jalan lokal keduanya, dan tautan ke `docs/deploy-pos-render.md`.
+3. README root:
+   - struktur repo baru (website FastAPI + `pos/`);
+   - susunan Render (keputusan #6): satu container Docker berisi Caddy + FastAPI + NestJS, ditambah static site POS;
+   - pengaman #1–#5 (keputusan #11) dan cara mundur ke runtime Python;
+   - cara menjalankan keduanya di lokal (termasuk `docker build` container gabungan);
+   - tautan ke `docs/deploy-pos-render.md`.
 4. Tandai `plan.md` selesai.
 
 **Selesai jika:** tidak ada dokumen yang masih menyuruh memakai `kiosk-web`, `admin-pos-web`, atau web2m-kiosk tanpa tanda usang.
@@ -464,7 +549,11 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 |---|---|
 | Manager terus mengembangkan 2m-sembako-pos di repo dia, sehingga dua versi menjauh | Semua perubahan kita dicatat di `pos/ASAL.md`. Sepakati dengan manager di mana pengembangan utama ke depan. |
 | Batas koneksi Supabase free tier terlampaui (website + POS) | `connection_limit` kecil di Prisma (WP-02); pantau di Supabase → Database → Connections. |
-| Biaya Render bertambah (2 service starter baru) | Dicatat di WP-03; user memutuskan plan. |
-| Deploy POS memicu deploy ulang website, atau sebaliknya | `buildFilter` per service (WP-03). |
+| Memori container (FastAPI + NestJS + Caddy) melebihi plan starter 512 MB | Diukur dengan `docker stats` di WP-03 dan dipantau di WP-12. Kalau kurang, naikkan plan **service yang sama** (bukan service baru). |
+| Satu container untuk website dan API POS: kalau container mati, keduanya ikut mati | `wait -n` membuat Render me-restart container. Kiosk swalayan punya mode offline (WP-06). |
+| Deploy API POS ikut me-restart website, dan sebaliknya | Diterima. Static site POS di-deploy terpisah; `buildFilter` mencegah deploy karena perubahan dokumen atau web POS (WP-03). |
+| Pembobolan website merembet ke POS | Pengaman #1–#5 (keputusan #11), dicek di WP-12. Kalau nanti butuh pemisahan penuh, API POS dipindah ke web service sendiri (biaya tambahan). |
+| SEO `2msembako.id` turun karena perubahan runtime | Website tetap dirender FastAPI dengan URL yang sama; dicek di WP-03 dan WP-12. Rencana mundur ke runtime Python ada di WP-03. |
+| Supabase kehabisan koneksi saat deploy (container lama + baru jalan bersamaan) | Hitungan koneksi di Catatan WP-03; kecilkan pool kalau Pool Size kurang. |
 | `db push` di produksi menghapus data | Diganti `migrate deploy` (WP-02) sebelum go-live. |
 | Hari H Jatibening gagal | Rencana mundur ke kiosk lama di runbook (WP-13); kode lama baru dihapus di WP-14. |
