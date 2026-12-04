@@ -1,0 +1,200 @@
+'use client';
+import { ProdImg } from '@/components/prod-img';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { rp } from '@/lib/fmt';
+
+interface Unit { unitName: string; conversion: number; price: number; available: number }
+interface Prod { id: string; code: string; name: string; img?: string | null; category: string; units: Unit[] }
+interface CartLine { productId: string; name: string; img?: string | null; unit: Unit; qty: number }
+interface Order { number: string; status: string; total: number; payment: { status: string; qrUrl: string | null; provider: string } | null; expiresAt: string }
+interface Pairing { token: string; deviceName: string; branchName: string }
+
+const KEY = 'kiosk-pairing';
+const IDLE_MS = 90_000;
+
+async function kfetch<T>(path: string, token: string | null, init: { method?: string; json?: unknown } = {}): Promise<T> {
+  const res = await fetch(`/api${path}`, {
+    method: init.method ?? 'GET',
+    headers: { ...(init.json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { 'x-kiosk-token': token } : {}) },
+    body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
+  });
+  if (!res.ok) {
+    let m = 'Terjadi kesalahan. Coba lagi.';
+    try { const b = await res.json(); m = Array.isArray(b.message) ? b.message[0] : b.message ?? m; } catch { /* bukan JSON */ }
+    const e = new Error(m) as Error & { status: number }; e.status = res.status; throw e;
+  }
+  return (await res.json()) as T;
+}
+
+export default function KioskPage() {
+  const [pair, setPair] = useState<Pairing | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    try { const raw = localStorage.getItem(KEY); if (raw) setPair(JSON.parse(raw) as Pairing); } catch { /* abaikan */ }
+    setReady(true);
+  }, []);
+  if (!ready) return null;
+  if (!pair) return <PairScreen onDone={(p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* abaikan */ } setPair(p); }} />;
+  return <Shop pair={pair} onUnpair={() => { try { localStorage.removeItem(KEY); } catch { /* abaikan */ } setPair(null); }} />;
+}
+
+function PairScreen({ onDone }: { onDone: (p: Pairing) => void }) {
+  const [code, setCode] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (c: string) => {
+    setBusy(true); setErr('');
+    try { onDone(await kfetch<Pairing>('/kiosk/pair', null, { method: 'POST', json: { code: c } })); }
+    catch (e) { setErr((e as Error).message); setCode(''); }
+    finally { setBusy(false); }
+  };
+  const ok = () => { if (code.length === 6) void submit(code); };
+  return (
+    <div className="kiosk kpairw">
+      <div className="kpair">
+        <img src="/logo-2m.png" width={72} height={72} style={{ borderRadius: 14 }} alt="Logo 2M Sembako" />
+        <h1>Pasangkan perangkat kiosk</h1>
+        <p>Masukkan kode pairing 6 digit dari menu Perangkat Kiosk di back office.</p>
+        <div className="kdots" role="img" aria-label={`${code.length} dari 6 digit`}>{Array.from({ length: 6 }).map((_, i) => <i key={i} className={i < code.length ? 'on' : ''} />)}</div>
+        {err && <div className="warnbox" role="alert">{err}</div>}
+        <div className="kkeys">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((k) => <button key={k} disabled={busy} onClick={() => setCode((code + k).slice(0, 6))}>{k}</button>)}
+          <button aria-label="Hapus" onClick={() => setCode(code.slice(0, -1))}>✕</button>
+          <button disabled={busy} onClick={() => setCode((code + '0').slice(0, 6))}>0</button>
+          <button className="ok" disabled={busy || code.length < 6} onClick={ok}>Pasangkan</button>
+        </div>
+        <p className="hint">Kode hanya berlaku sekali, salah 5 kali terkunci 30 detik.</p>
+      </div>
+    </div>
+  );
+}
+
+function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
+  const [prods, setProds] = useState<Prod[]>([]);
+  const [cat, setCat] = useState('Semua');
+  const [q, setQ] = useState('');
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [order, setOrder] = useState<Order | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const clientKey = useRef(crypto.randomUUID());
+  const lastTouch = useRef(Date.now());
+  const taps = useRef(0);
+
+  const loadCatalog = useCallback(async () => {
+    try { setProds(await kfetch<Prod[]>('/kiosk/catalog', pair.token)); }
+    catch (e) { if ((e as Error & { status?: number }).status === 401) onUnpair(); else setErr((e as Error).message); }
+  }, [pair.token, onUnpair]);
+  useEffect(() => { void loadCatalog(); }, [loadCatalog]);
+
+  const reset = useCallback(() => { setCart([]); setOrder(null); setErr(''); setQ(''); setCat('Semua'); clientKey.current = crypto.randomUUID(); void loadCatalog(); }, [loadCatalog]);
+
+  // Kembali ke awal bila tidak disentuh (tidak saat menunggu bayar).
+  useEffect(() => {
+    const t = setInterval(() => { if (!order && cart.length > 0 && Date.now() - lastTouch.current > IDLE_MS) reset(); }, 5000);
+    return () => clearInterval(t);
+  }, [order, cart.length, reset]);
+
+  // Cek status pembayaran tiap 3 detik.
+  useEffect(() => {
+    if (!order || order.status !== 'MENUNGGU_BAYAR') return;
+    const t = setInterval(async () => { try { setOrder(await kfetch<Order>(`/kiosk/orders/${order.number}`, pair.token)); } catch { /* coba lagi */ } }, 3000);
+    return () => clearInterval(t);
+  }, [order, pair.token]);
+
+  // Setelah sukses/gagal, kembali ke awal sendiri.
+  useEffect(() => {
+    if (order && order.status !== 'MENUNGGU_BAYAR') { const t = setTimeout(reset, order.status === 'SELESAI' ? 8000 : 6000); return () => clearTimeout(t); }
+  }, [order, reset]);
+
+  const cats = useMemo(() => ['Semua', ...Array.from(new Set(prods.map((p) => p.category).filter(Boolean)))], [prods]);
+  const shown = prods.filter((p) => (cat === 'Semua' || p.category === cat) && p.name.toLowerCase().includes(q.toLowerCase()));
+  const total = cart.reduce((s, l) => s + l.unit.price * l.qty, 0);
+  const touch = () => { lastTouch.current = Date.now(); };
+
+  const add = (p: Prod, u: Unit) => {
+    touch();
+    setCart((c) => {
+      const i = c.findIndex((l) => l.productId === p.id && l.unit.unitName === u.unitName);
+      if (i >= 0) return c.map((l, k) => (k === i ? { ...l, qty: Math.min(l.qty + 1, u.available) } : l));
+      return [...c, { productId: p.id, name: p.name, img: p.img ?? null, unit: u, qty: 1 }];
+    });
+  };
+  const bump = (i: number, d: number) => { touch(); setCart((c) => c.flatMap((l, k) => (k !== i ? [l] : l.qty + d <= 0 ? [] : [{ ...l, qty: Math.min(l.qty + d, l.unit.available) }]))); };
+
+  const pay = async () => {
+    setBusy(true); setErr('');
+    try { setOrder(await kfetch<Order>('/kiosk/orders', pair.token, { method: 'POST', json: { clientKey: clientKey.current, lines: cart.map((l) => ({ productId: l.productId, unitName: l.unit.unitName, qty: l.qty })) } })); }
+    catch (e) { setErr((e as Error).message); void loadCatalog(); }
+    finally { setBusy(false); }
+  };
+
+  if (order) {
+    const done = order.status === 'SELESAI' || order.status === 'DIBAYAR';
+    return (
+      <div className="kiosk">
+        <header className="khd"><b style={{ fontSize: 20 }}>{order.status === 'MENUNGGU_BAYAR' ? 'Bayar pesananmu' : done ? 'Pembayaran berhasil' : 'Pembayaran tidak berhasil'}</b><span />{order.status === 'MENUNGGU_BAYAR' && <button className="kbtn ghost" onClick={reset}>Batalkan</button>}</header>
+        <div className="kpick">
+          {done ? (<>
+            <span className="cfic pop" style={{ width: 84, height: 84, borderRadius: '50%', background: 'var(--success-50)', color: 'var(--success)', fontSize: 42, fontWeight: 800 }}>✓</span>
+            <h1 className="h1">Terima kasih!</h1><p className="muted" style={{ fontSize: 18, margin: 0 }}>Tunjukkan nomor ini di meja pengambilan:</p><span className="kcode">{order.number}</span>
+          </>) : order.status === 'MENUNGGU_BAYAR' ? (<>
+            <div className="paytotal" style={{ width: 'min(640px,100%)' }}><span>Total</span><b>{rp(order.total)}</b></div>
+            {order.payment?.qrUrl ? <img src={order.payment.qrUrl} alt="QRIS" className="qrbox kbig" style={{ display: 'block', width: 280, height: 280, objectFit: 'contain' }} /> : <div className="warnbox">QR belum tersedia. Mohon hubungi petugas.</div>}
+            <p className="muted" style={{ margin: 0, fontSize: 16 }}>Scan dengan aplikasi bank atau e-wallet. Nomor pesanan {order.number}. Layar berubah otomatis setelah pembayaran diterima.</p>
+          </>) : (<>
+            <span className="cfic danger" style={{ width: 84, height: 84, borderRadius: '50%', fontSize: 42, fontWeight: 800 }}>!</span>
+            <h1 className="h1">{order.status === 'KEDALUWARSA' ? 'Waktu pembayaran habis' : 'Pembayaran tidak berhasil'}</h1><p className="muted" style={{ margin: 0 }}>Silakan ulangi belanja.</p>
+          </>)}
+        </div>
+      </div>
+    );
+  }
+
+  const PAST = ['#C9DAFB', '#C7E5F8', '#DAD0F8', '#FBCDD3', '#C2EADF'];
+  const qtyOf = (id: string) => cart.filter((l) => l.productId === id).reduce((s, l) => s + l.qty, 0);
+  const n = cart.reduce((a, l) => a + l.qty, 0);
+  return (
+    <div className="k2" onPointerDown={touch}>
+      <div className="k2l">
+        <header className="k2h">
+          <img src="/logo-2m.png" width={56} height={56} style={{ borderRadius: 10 }} alt="Logo 2M Sembako" />
+          <div style={{ minWidth: 0 }}><h1>Belanja sendiri, bayar QRIS</h1><p>2M Sembako {pair.branchName.replace('2M Sembako - ', '')} · ambil barang di meja pengambilan</p></div>
+          <input className="shopsearch" style={{ marginLeft: 'auto', maxWidth: 260, flex: '0 1 260px', padding: '0 16px' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari barang…" aria-label="Cari barang" />
+          <button className="k2x" aria-label="Lepas pairing (tekan 7 kali)" onClick={() => { taps.current += 1; if (taps.current >= 7) { taps.current = 0; if (window.confirm('Lepas pairing perangkat ini?')) onUnpair(); } }}>⚙</button>
+        </header>
+        <nav className="k2c" aria-label="Kategori">{cats.map((c) => <button key={c} className="k2chip" aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}</nav>
+        <section className="k2g">
+          {shown.map((p, ix) => { const u = p.units[0]!; const k = qtyOf(p.id); const off = u.available <= 0; return (
+            <article key={p.id} className={`k2p ${off ? 'off' : ''}`}>
+              <div className="k2i" style={{ background: PAST[ix % 5], overflow: 'hidden' }}>{p.img ? <img src={p.img} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : p.name.replace(/^\(.*?\)\s*/, '').charAt(0).toUpperCase()}{k > 0 && <span className="k2n">{k}</span>}</div>
+              <b>{p.name}</b>
+              {p.units.length > 1
+                ? <div className="row" style={{ gap: 5 }}>{p.units.map((x) => <button key={x.unitName} className="uchip" onClick={() => add(p, x)}>+ {x.unitName}</button>)}</div>
+                : <small>per {u.unitName.toLowerCase()}{!off && u.available <= 5 ? ` · sisa ${u.available}` : ''}</small>}
+              <div className="k2b"><span className="k2pr">{rp(u.price)}</span>{off ? <span className="ps out">Habis</span> : <button className="k2add" onClick={() => add(p, u)} aria-label={`Tambah ${p.name}`}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg></button>}</div>
+            </article>
+          ); })}
+          {shown.length === 0 && <p className="muted">Barang tidak ditemukan.</p>}
+        </section>
+      </div>
+      <aside className="k2cart" aria-label="Keranjang">
+        <h2>Keranjang</h2>
+        <div className="k2lines">
+          {cart.length === 0 && <div className="k2empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="9" cy="20" r="1.4" /><circle cx="18" cy="20" r="1.4" /><path d="M2 3h3l2.4 11.4a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.5L21 7H6" /></svg><span>Sentuh <b>+</b> pada barang<br />untuk mulai belanja.</span></div>}
+          {cart.map((l, i) => (
+            <div className="kl" key={`${l.productId}-${l.unit.unitName}`}>
+              <ProdImg src={l.img} name={l.name} size={44} radius={8} i={i} />
+              <div style={{ minWidth: 0, flex: 1 }}><b>{l.name}</b><br /><span className="hint">{l.unit.unitName} · {rp(l.unit.price)}</span></div>
+              <div className="qty big"><button onClick={() => bump(i, -1)} aria-label="Kurangi">−</button><input value={l.qty} readOnly aria-label="Jumlah" /><button onClick={() => bump(i, 1)} aria-label="Tambah">+</button></div>
+            </div>
+          ))}
+        </div>
+        {err && <div className="warnbox" role="alert">{err}</div>}
+        <div className="k2tot"><span>Total ({n} barang)</span><b>{rp(Math.ceil(total / 100) * 100)}</b></div>
+        <button className="kbtn big" disabled={cart.length === 0 || busy} onClick={pay}>{busy ? 'Memproses…' : 'Bayar dengan QRIS'}</button>
+      </aside>
+    </div>
+  );
+}

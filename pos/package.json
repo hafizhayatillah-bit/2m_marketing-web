@@ -1,0 +1,20 @@
+{
+  "name": "2m-sembako-pos",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Sistem kasir & back office 2M Sembako",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w apps/api",
+    "dev:web": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/api && npm run build -w apps/web",
+    "test": "npm run test -w apps/api",
+    "db:push": "npm run db:push -w apps/api",
+    "db:seed": "npm run db:seed -w apps/api"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

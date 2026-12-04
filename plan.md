@@ -25,7 +25,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 
 | WP | Judul | Butuh | Model | Effort | Status |
 |---|---|---|---|---|---|
-| 01 | Impor 2m-sembako-pos ke `pos/` + build & tes lokal | – | Sonnet 5.5 | medium | ⬜ |
+| 01 | Impor 2m-sembako-pos ke `pos/` + build & tes lokal | – | Sonnet 5.5 | medium | ✅ |
 | 02 | Database: schema `pos` di Supabase + migrasi Prisma | 01 | Opus 5.5 | high | ⬜ |
 | 03 | Render: tambah service POS di `render.yaml` + deploy | 02 | Sonnet 5.5 | high | ⬜ |
 | 04 | Sakelar swalayan per cabang + `GET /kiosk/config` (#0) | 01 | Opus 5.5 | medium | ⬜ |
@@ -87,6 +87,11 @@ WP-04 sampai WP-10 mengubah file yang sama (`pos/apps/web/src/app/kiosk/page.tsx
 - Login lokal berhasil (lewat Docker atau Postgres lokal + `npm run dev:api` / `dev:web`).
 
 **Catatan**
+- **Selesai 4 Des 2026.** 166 file disalin dari commit `031b25c` (168 file dilacak dikurangi 2 `*.tsbuildinfo`). `pos/render.yaml` dihapus dan isinya dicatat di `pos/ASAL.md`. `pos/.env.example` dibuat karena belum ada. `pos/package-lock.json` ikut di-commit.
+- Node lokal v24.16 dan Docker tersedia. `npm test`: 59 tes lolos. `npm run build`: lolos, **tapi** harus didahului `prisma generate` dengan `DATABASE_URL` apa saja (Dockerfile sudah melakukannya; lokal belum): `DATABASE_URL=postgresql://x:x@localhost:5432/x npm run db:generate -w apps/api`. `npm install` tidak menjalankan skrip pasca-pasang prisma/esbuild di npm ini, tapi build tetap jalan.
+- `docker compose up --build` jalan. Login Superadmin lewat API lolos dan `/login` web 200. Di PC ini port 5432 sudah dipakai kontainer lain, jadi saya jalankan dengan override port (file sementara di luar repo). Kalau kamu bentrok juga, hapus `ports` untuk `db` dan `redis`.
+- Belum dicek visual lewat browser preview. Konfigurasi `pos-api` (4000) dan `pos-web` (3000) sudah ada di `.claude/launch.json` (butuh Postgres lokal + `pos/.env`).
+- Saran WP-02: Prisma saat ini `db push`; `schema.prisma` perlu dicek untuk dukungan `schema=pos` di Prisma 7.
 - 2m-sembako-pos butuh Node ≥ 24. Kalau Node lokal lebih lama, cukup Docker; laporkan ke user.
 - Redis ada di `docker-compose.yml` tapi tidak dipakai kode API (sudah dicek). Jangan tambahkan Redis ke Render.
 

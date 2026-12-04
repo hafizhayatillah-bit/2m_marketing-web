@@ -1,0 +1,829 @@
+// Skema database Fase 0: organisasi, user, sesi, izin aksi, pengaturan, audit.
+// Modul lain (master, stok, PO, penjualan) ditambahkan di fase berikutnya.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  SUPERADMIN
+  KEPALA_CABANG
+  KASIR
+}
+
+enum BranchType {
+  RETAIL
+  DISTRIBUTOR
+  PABRIK
+}
+
+model Branch {
+  id          String     @id @default(cuid())
+  code        String     @unique
+  name        String
+  type        BranchType @default(RETAIL)
+  address     String?
+  phone       String?
+  foundedAt   DateTime?
+  bankName    String?
+  bankAccount String?
+  lat         Float?
+  lng         Float?
+  radiusKm    Float      @default(12)
+  ecomEnabled Boolean    @default(true)
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  homeUsers   User[]       @relation("HomeBranch")
+  access      UserBranch[]
+}
+
+model User {
+  id                 String       @id @default(cuid())
+  username           String       @unique
+  name               String
+  phone              String?
+  role               Role
+  passwordHash       String
+  pinHash            String? // PIN persetujuan Kepala Cabang (mis. selisih kas besar saat tutup shift)
+  mustChangePassword Boolean      @default(false)
+  isActive           Boolean      @default(true)
+  // Semua cabang (Superadmin) atau daftar di UserBranch
+  allBranches        Boolean      @default(false)
+  homeBranchId       String?
+  homeBranch         Branch?      @relation("HomeBranch", fields: [homeBranchId], references: [id])
+  failedLoginCount   Int          @default(0)
+  lockedUntil        DateTime?
+  lastLoginAt        DateTime?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  branches           UserBranch[]
+  sessions           Session[]
+  auditLogs          AuditLog[]
+}
+
+model UserBranch {
+  userId   String
+  branchId String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@id([userId, branchId])
+}
+
+// Sesi login disimpan di server supaya bisa dipaksa logout.
+model Session {
+  id         String   @id @default(cuid())
+  // Hash SHA-256 dari token di cookie; token asli tidak pernah disimpan.
+  tokenHash  String   @unique
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([userId])
+}
+
+// Izin per aksi (halaman Izin Aksi). Superadmin selalu boleh.
+model ActionPermission {
+  key          String   @id // contoh: transactions.change_payment_method
+  label        String
+  category     String
+  description  String?
+  allowedRoles Role[]
+  isActive     Boolean  @default(true)
+  updatedAt    DateTime @updatedAt
+}
+
+// Global Settings berbentuk kunci-nilai.
+model Setting {
+  key         String   @id
+  label       String
+  group       String
+  type        String   // boolean | string | number | json
+  value       Json
+  description String?
+  updatedAt   DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String   // contoh: auth.login, auth.login_failed, user.update
+  entity    String?
+  entityId  String?
+  branchId  String?
+  data      Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([action, createdAt])
+  @@index([userId, createdAt])
+}
+
+// ===== Fase 1: master data =====
+
+model Category {
+  id          String        @id @default(cuid())
+  // 3 digit (101, 102, ...), awalan kode sub kategori
+  code        String?
+  name        String        @unique
+  description String?
+  isActive  Boolean       @default(true)
+  subs      SubCategory[]
+  createdAt DateTime      @default(now())
+}
+
+model SubCategory {
+  id         String    @id @default(cuid())
+  categoryId String
+  category   Category  @relation(fields: [categoryId], references: [id])
+  // 5 digit, dipakai sebagai awalan kode produk otomatis
+  code       String    @unique
+  name       String
+  description String?
+  isActive   Boolean   @default(true)
+  products   Product[]
+  createdAt  DateTime  @default(now())
+
+  @@unique([categoryId, name])
+}
+
+model Unit {
+  id        String   @id @default(cuid())
+  // 3 karakter, dipakai pada kode produk otomatis
+  code        String   @unique
+  name        String   @unique
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
+model Product {
+  id            String        @id @default(cuid())
+  code          String        @unique
+  name          String
+  subCategoryId String
+  subCategory   SubCategory   @relation(fields: [subCategoryId], references: [id])
+  baseUnit      String
+  barcode       String?
+  productType   String        @default("RETAIL") // RETAIL | GROSIR: tampil di cabang yang tipenya cocok
+  allowWarung   Boolean       @default(true)     // false = pelanggan Warung/Agen bayar harga Retail
+  description   String?
+  imageUrl      String?       // data URL gambar terkompresi (≤ ~300 KB)
+  isActive      Boolean       @default(true)
+  units         ProductUnit[]
+  branchPrices  ProductBranchPrice[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+// Multi satuan + multi harga. Harga disimpan per satuan (rupiah, bulat).
+model ProductUnit {
+  id            String  @id @default(cuid())
+  productId     String
+  product       Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  unitName      String
+  // jumlah satuan dasar dalam 1 satuan ini (satuan dasar = 1)
+  conversion    Int     @default(1)
+  costPrice     Int     @default(0)
+  priceRetail   Int     @default(0)
+  priceWarung   Int     @default(0)
+  priceRekan    Int     @default(0)
+  grosirMinQty  Int     @default(0)
+  priceGrosir   Int     @default(0)
+  barcode       String?
+
+  @@unique([productId, unitName])
+}
+
+/// Harga khusus per cabang (kosong = ikut harga standar pusat).
+model ProductBranchPrice {
+  id           String  @id @default(cuid())
+  productId    String
+  product      Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  branchId     String
+  unitName     String
+  priceRetail  Int?
+  priceWarung  Int?
+  priceRekan   Int?
+  grosirMinQty Int?
+  priceGrosir  Int?
+
+  @@unique([productId, branchId, unitName])
+  @@index([branchId])
+}
+
+enum MasterKind {
+  BANK
+  KATEGORI_KONSUMEN
+  METODE_BAYAR
+  OPSI_PENGIRIMAN
+  KATEGORI_PENGELUARAN
+}
+
+// Master sederhana (nama saja + atribut opsional) dipakai bersama.
+model MasterItem {
+  id        String     @id @default(cuid())
+  kind      MasterKind
+  name      String
+  extra     Json?
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+
+  @@unique([kind, name])
+}
+
+model Supplier {
+  id        String   @id @default(cuid())
+  code      String?
+  name      String   @unique
+  contact   String?
+  phone     String?
+  email     String?
+  city      String?
+  bankName  String?
+  rekName   String?
+  rekNo     String?
+  address   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+// ===== Fase 2: stok =====
+
+enum MovementType {
+  PEMBELIAN
+  PENJUALAN
+  RETUR_JUAL
+  TRANSFER_KELUAR
+  TRANSFER_MASUK
+  PENYESUAIAN
+  OPNAME
+  STOK_TIDAK_LAYAK
+}
+
+enum ReservationStatus {
+  HELD
+  COMMITTED
+  RELEASED
+}
+
+enum Channel {
+  KASIR
+  KIOSK
+  ECOMMERCE
+}
+
+// Stok selalu dalam satuan dasar. available = onHand - reserved.
+model StockBalance {
+  id        String   @id @default(cuid())
+  branchId  String
+  productId String
+  onHand    Int      @default(0)
+  reserved  Int      @default(0)
+  minLevel  Int      @default(0) // untuk warna stok (menipis) & saran transfer
+  maxLevel  Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([branchId, productId])
+}
+
+model StockMovement {
+  id        String       @id @default(cuid())
+  branchId  String
+  productId String
+  type      MovementType
+  // bertanda: + masuk, - keluar (satuan dasar)
+  qty       Int
+  balanceAfter Int
+  refType   String?
+  refId     String?
+  note      String?
+  userId    String?
+  reversed  Boolean      @default(false) // penyesuaian yang sudah dibatalkan
+  createdAt DateTime     @default(now())
+
+  @@index([branchId, productId, createdAt])
+}
+
+// Stok tertahan: kunci unik membuat reserve/commit/release aman diulang.
+model StockReservation {
+  id        String            @id @default(cuid())
+  key       String            @unique
+  branchId  String
+  productId String
+  qty       Int
+  channel   Channel
+  status    ReservationStatus @default(HELD)
+  expiresAt DateTime
+  note      String? // alasan bila dilepas manual (Stok Tertahan)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@index([status, expiresAt])
+}
+
+// ===== Fase 3: pembelian, hutang, URM =====
+
+enum PoStatus {
+  DRAFT
+  DIAJUKAN
+  DISETUJUI
+  DITOLAK
+  DIBATALKAN
+  SELESAI
+}
+
+enum PayableStatus {
+  BELUM
+  SEBAGIAN
+  LUNAS
+}
+
+model PurchaseOrder {
+  id           String              @id @default(cuid())
+  number       String              @unique
+  // cabang yang memesan / menerima barang
+  branchId     String
+  // diisi bila PO antar cabang (stok asal berkurang); kosong = beli dari supplier
+  fromBranchId String?
+  supplierId   String?
+  status       PoStatus            @default(DRAFT)
+  dueDays      Int                 @default(0)
+  poDate       DateTime?
+  expectedAt   DateTime?
+  contact      String?
+  address      String?
+  note         String?
+  rejectReason String?
+  log          Json                @default("[]") // [{ t, by, what }]
+  createdById  String
+  approvedById String?
+  approvedAt   DateTime?
+  lines        PurchaseOrderLine[]
+  payable      Payable?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@index([branchId, status])
+}
+
+model PurchaseOrderLine {
+  id          String        @id @default(cuid())
+  poId        String
+  po          PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  productId   String
+  unitName    String
+  conversion  Int           @default(1)
+  qty         Int
+  unitCost    Int
+  sellPrice   Int           @default(0)
+  receivedQty Int           @default(0)
+  note        String?
+}
+
+model Payable {
+  id         String            @id @default(cuid())
+  poId       String            @unique
+  po         PurchaseOrder     @relation(fields: [poId], references: [id])
+  branchId   String
+  supplierId String
+  total      Int
+  paid       Int               @default(0)
+  status     PayableStatus     @default(BELUM)
+  dueDate    DateTime?
+  payments   PayablePayment[]
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  @@index([branchId, status])
+}
+
+model PayablePayment {
+  id         String   @id @default(cuid())
+  payableId  String
+  payable    Payable  @relation(fields: [payableId], references: [id])
+  amount     Int
+  // tanggal bayar (diisi user) dan tanggal dicatat (otomatis)
+  paidAt     DateTime
+  recordedAt DateTime @default(now())
+  note       String?
+  method     String   @default("Transfer Bank") // Tunai | Transfer Bank
+  bank       String?
+  userId     String
+  voided     Boolean  @default(false)
+}
+
+// Selisih nilai persediaan saat modal berubah: (modal baru - lama) x stok lama.
+model UrmEntry {
+  id        String   @id @default(cuid())
+  branchId  String
+  productId String
+  poId      String?
+  oldCost   Int
+  newCost   Int
+  stockOld  Int
+  amount    Int
+  createdAt DateTime @default(now())
+
+  @@index([branchId, createdAt])
+}
+
+// ===== Fase 4: pelanggan, shift, penjualan =====
+
+enum CustomerCategory {
+  KONSUMEN
+  WARUNG
+  REKAN
+}
+
+model Customer {
+  id          String           @id @default(cuid())
+  name        String
+  phone       String?          @unique
+  category    CustomerCategory @default(KONSUMEN)
+  address     String?
+  note        String?
+  // diisi bila pelanggan ini adalah cabang rekan (disembunyikan dari Data Konsumen & kasir)
+  cabRefId    String?          @unique
+  creditLimit Int              @default(0)
+  dueDays     Int              @default(0)
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+}
+
+enum ShiftStatus {
+  OPEN
+  CLOSED
+}
+
+enum CashMoveType {
+  MASUK
+  KELUAR
+  SETOR
+}
+
+model Shift {
+  id           String         @id @default(cuid())
+  branchId     String
+  terminal     String
+  cashierId    String
+  status       ShiftStatus    @default(OPEN)
+  openingCash  Int
+  openedAt     DateTime       @default(now())
+  closedAt     DateTime?
+  expectedCash Int?
+  countedCash  Int?
+  diff         Int?
+  diffReason   String?
+  leftInDrawer Int?
+  approvedById String? // Kepala Cabang yang menyetujui selisih besar (dengan PIN)
+  verifiedBy   String? // nama Kepala Cabang/Superadmin yang memverifikasi selisih (Laporan Shift)
+  verifiedAt   DateTime?
+  verifyNote   String?
+  deposited    Int?
+  moves        CashMovement[]
+
+  @@index([branchId, status])
+}
+
+model CashMovement {
+  id        String       @id @default(cuid())
+  shiftId   String
+  shift     Shift        @relation(fields: [shiftId], references: [id])
+  type      CashMoveType
+  amount    Int
+  note      String?
+  createdAt DateTime     @default(now())
+}
+
+enum PayMethod {
+  TUNAI
+  QRIS
+  TRANSFER
+  PIUTANG
+}
+
+enum SaleStatus {
+  SELESAI
+  VOID
+}
+
+model Sale {
+  id         String           @id @default(cuid())
+  invoiceNo  String           @unique
+  // kunci idempoten dari klien (kasir offline / kirim ulang)
+  clientUuid String           @unique
+  branchId   String
+  shiftId    String?
+  cashierId  String
+  customerId String?
+  channel    Channel          @default(KASIR)
+  tier       CustomerCategory @default(KONSUMEN)
+  subtotal   Int
+  discount   Int              @default(0)
+  rounding   Int              @default(0)
+  total      Int
+  paid       Int
+  change     Int              @default(0)
+  status     SaleStatus       @default(SELESAI)
+  voidReason String?
+  // pembayaran QRIS dinamis (payment gateway) yang melunasi transaksi ini; dicek di kode supaya satu QR tidak dipakai dua kali
+  qrisRef    String?
+  // transaksi dari kasir offline: nomor sementara, ditandai bila stok jadi minus saat sinkron
+  offlineNo  String?
+  isOffline  Boolean          @default(false)
+  flagged    Boolean          @default(false)
+  flagNote   String?
+  lines      SaleLine[]
+  payments   SalePayment[]
+  returns    SaleReturn[]
+  createdAt  DateTime         @default(now())
+
+  @@index([branchId, createdAt])
+}
+
+model SaleLine {
+  id         String @id @default(cuid())
+  saleId     String
+  sale       Sale   @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId  String
+  unitName   String
+  conversion Int    @default(1)
+  qty        Int
+  unitPrice  Int
+  // modal per satuan saat dijual, untuk laba
+  unitCost   Int    @default(0)
+  returnedQty Int   @default(0)
+}
+
+model SalePayment {
+  id     String    @id @default(cuid())
+  saleId String
+  sale   Sale      @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  method PayMethod
+  amount Int
+}
+
+model SaleReturn {
+  id           String    @id @default(cuid())
+  saleId       String
+  sale         Sale      @relation(fields: [saleId], references: [id])
+  shiftId      String?
+  refundMethod PayMethod
+  amount       Int
+  reason       String
+  userId       String
+  createdAt    DateTime  @default(now())
+}
+
+// ===== Fase 5: keuangan =====
+
+enum ExpenseSource {
+  MANUAL
+  STOK_TIDAK_LAYAK
+  KAS_KELUAR
+}
+
+model Expense {
+  id        String        @id @default(cuid())
+  branchId  String
+  category  String
+  amount    Int
+  date      DateTime
+  note      String?
+  source    ExpenseSource @default(MANUAL)
+  refId     String?
+  receipt   String?       // bukti bayar / nota: data URL gambar (dikompres) atau PDF (≤ 3 MB)
+  userId    String?
+  voided    Boolean       @default(false)
+  createdAt DateTime      @default(now())
+
+  @@index([branchId, date])
+}
+
+// Pembayaran piutang pelanggan: tanggal bayar (diisi user) dan tanggal dicatat (otomatis).
+model ReceivablePayment {
+  id         String   @id @default(cuid())
+  branchId   String
+  customerId String
+  amount     Int
+  paidAt     DateTime
+  recordedAt DateTime @default(now())
+  method     PayMethod @default(TUNAI)
+  shiftId    String?
+  note       String?
+  ref        String?  // sale:<id> | man:<id> = invoice yang dibayar; kosong = FIFO lama
+  userId     String
+  voided     Boolean  @default(false)
+
+  @@index([customerId])
+}
+
+/// Piutang lama (saldo dari sistem lama) yang tidak berasal dari invoice kasir.
+model ReceivableManual {
+  id         String   @id @default(cuid())
+  number     String   @unique
+  branchId   String
+  customerId String
+  amount     Int
+  date       DateTime
+  dueDate    DateTime
+  createdAt  DateTime @default(now())
+}
+
+// ===== Fase 2 (lanjutan): opname & transfer stok =====
+
+enum CountStatus {
+  DRAFT
+  DIKIRIM
+  FINAL
+  DITOLAK
+}
+
+// Stok opname: kasir/kacab menghitung -> kirim -> Superadmin finalisasi (penyesuaian stok).
+model StockCount {
+  id          String      @id @default(cuid())
+  branchId    String
+  status      CountStatus @default(DRAFT)
+  number      String?
+  categoryId  String?
+  note        String?
+  // [{ productId, system (potret saat mulai), counted | null }]
+  lines       Json
+  createdById String
+  finalizedById String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([branchId, status])
+}
+
+enum TransferStatus {
+  DIAJUKAN
+  DISETUJUI
+  DIKIRIM
+  DITERIMA
+  DITOLAK
+  DIBATALKAN
+}
+
+model StockTransfer {
+  id           String         @id @default(cuid())
+  number       String         @unique
+  fromBranchId String
+  toBranchId   String
+  status       TransferStatus @default(DIAJUKAN)
+  note         String?
+  rejectReason String?
+  createdById  String
+  lines        StockTransferLine[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([fromBranchId, status])
+  @@index([toBranchId, status])
+}
+
+model StockTransferLine {
+  id          String        @id @default(cuid())
+  transferId  String
+  transfer    StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  productId   String
+  // dalam satuan dasar
+  qty         Int
+  receivedQty Int           @default(0)
+}
+
+// ===== Fase 4b: pembayaran, kiosk, toko online =====
+
+enum PaymentState {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+}
+
+// Satu pembayaran QRIS per pesanan. orderRef dikirim ke gateway sebagai order_id.
+model Payment {
+  id          String       @id @default(cuid())
+  orderRef    String       @unique
+  provider    String
+  amount      Int
+  status      PaymentState @default(PENDING)
+  providerRef String?
+  qrUrl       String?
+  qrString    String?
+  expiresAt   DateTime
+  paidAt      DateTime?
+  createdAt   DateTime     @default(now())
+}
+
+enum OrderChannel {
+  KIOSK
+  ONLINE
+}
+
+enum OrderStatus {
+  MENUNGGU_BAYAR
+  DIBAYAR
+  DISIAPKAN
+  SIAP_DIAMBIL
+  DIKIRIM
+  SELESAI
+  BATAL
+  KEDALUWARSA
+}
+
+model Order {
+  id           String       @id @default(cuid())
+  number       String       @unique
+  // kunci idempoten dari klien (kiosk/toko), mencegah pesanan ganda saat tombol ditekan dua kali
+  clientKey    String       @unique
+  channel      OrderChannel
+  branchId     String
+  deviceId     String?
+  status       OrderStatus  @default(MENUNGGU_BAYAR)
+  // [{ productId, unitName, qty }] harga dihitung ulang server
+  items        Json
+  subtotal     Int
+  deliveryFee  Int          @default(0)
+  total        Int
+  fulfilment   String       @default("AMBIL")
+  customerName String?
+  customerPhone String?
+  address      String?
+  saleId       String?
+  paymentRef   String?
+  reservationKeys Json
+  expiresAt    DateTime
+  note         String?
+  refundDone   Boolean      @default(false)
+  log          Json         @default("[]") // [{ t, s, by }]
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([branchId, status])
+}
+
+model KioskDevice {
+  id          String    @id @default(cuid())
+  branchId    String
+  name        String
+  // hash kode pairing 6 digit; null setelah dipakai (sekali pakai)
+  pairCodeHash String?
+  pairExpiresAt DateTime?
+  tokenHash   String?   @unique
+  isActive    Boolean   @default(true)
+  lastSeenAt   DateTime?
+  pairedAt    DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([pairCodeHash])
+}
+
+/// Transaksi ditahan kasir (Draft Invoice). Stok dikunci lewat StockReservation sampai dilanjutkan/dihapus/kedaluwarsa.
+model HeldSale {
+  id              String   @id @default(cuid())
+  number          String   @unique
+  branchId        String
+  terminal        String
+  cashierId       String
+  cashierName     String
+  customer        Json?
+  cart            Json
+  total           Int
+  reservationKeys Json
+  expiresAt       DateTime
+  createdAt       DateTime @default(now())
+
+  @@index([branchId])
+}
+
+// Kunci nilai stok harian (cutoff penjualan, default 20.00 WIB): potret Data Barang per cabang per tanggal.
+model StockSnapshot {
+  id        String   @id @default(cuid())
+  date      String   // YYYY-MM-DD (WIB)
+  branchId  String
+  lockedAt  DateTime @default(now())
+  auto      Boolean  @default(true)
+  rows      Json     // [{ id, code, name, baseUnit, units, modal, retail, min, max, onHand, reserved, available }]
+  totals    Json     // { produk, nilaiModal, nilaiJual }
+
+  @@unique([date, branchId])
+  @@index([branchId, date])
+}
