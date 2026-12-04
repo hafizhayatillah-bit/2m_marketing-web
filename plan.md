@@ -29,7 +29,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 |---|---|---|---|---|---|
 | 01 | Impor 2m-sembako-pos ke `pos/` + build & tes lokal | – | Sonnet 5.5 | medium | ✅ |
 | 02 | Database: schema `pos` di Supabase + migrasi Prisma | 01 | Opus 5.5 | high | ✅ |
-| 03 | Render: satu web service Docker + static site POS | 02 | Opus 5.5 | high | ⬜ ulang |
+| 03 | Render: satu web service Docker + static site POS | 02 | Opus 5.5 | high | 🟨 |
 | 04 | Sakelar swalayan per cabang + `GET /kiosk/config` (#0) | 01 | Opus 5.5 | medium | ⬜ |
 | 05 | Kunci layar (#1) + paket setup PC toko (#5) | 04 | Sonnet 5.5 | high | ⬜ |
 | 06 | Kiosk offline (#2) + sinyal hidup & katalog berkala (#9) | 04 | Opus 5.5 | high | ⬜ |
@@ -45,7 +45,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 
 Status: ⬜ belum · 🟨 sedang / sebagian · ✅ selesai · ⛔ terhambat (lihat catatan di WP).
 
-**WP-03 diulang (4 Des):** percobaan pertama memakai 2 web service baru. Itu bertentangan dengan keputusan #6, jadi susunannya diganti dan belum pernah di-deploy. Render belum tersentuh. Jalankan lagi `/wp 3` dengan Opus 5.5 effort high.
+**WP-03 diulang (4 Des):** percobaan pertama memakai 2 web service baru. Itu bertentangan dengan keputusan #6, jadi susunannya diganti. Versi baru (satu container + static site) **sudah dibuat dan lolos uji lokal**; tinggal langkah [USER] di Supabase dan Render (`docs/deploy-pos-render.md`). Render belum tersentuh.
 
 **Urutan yang disarankan:** 01 → 02 → 03 → 04, lalu 05–09 (urutannya bebas, masing-masing butuh 04 kecuali 09) → 10 → 11 → 12 → 13 → 14 → 15.
 WP-04 sampai WP-10 mengubah file yang sama (`pos/apps/web/src/app/kiosk/page.tsx`, `admin/toko/page.tsx`, `commerce.service.ts`), jadi **kerjakan satu per satu, jangan paralel**.
@@ -256,7 +256,43 @@ Rute di Caddy:
 - Batasnya: kalau penyerang berhasil jadi root di container, pemisahan proses bisa ditembus. Pemisahan total = API POS di web service sendiri (biaya tambahan); bisa jadi WP tambahan nanti.
 - Koneksi database: website maks 7 + POS maks 4 = 11 per container. Saat deploy, Render sempat menjalankan container lama dan baru bersamaan (±22). Cek Pool Size Session Pooler di Supabase; kalau kurang, kecilkan pool website atau POS.
 - Deploy website dan API POS jadi satu. Perubahan di `pos/apps/api/**` me-restart website juga, dan sebaliknya. Static site POS di-deploy terpisah.
-- **Catatan percobaan pertama (4 Des, susunan lama, di branch ini):** `docker build` API dengan `dockerContext: ./pos` lolos; CMD `migrate deploy` → seed → API jalan terhadap Postgres kosong (`?schema=pos&connection_limit=4`), `/api/health` 200, `public` tidak tersentuh; `npm test` 63 lolos. Default `ARG API_INTERNAL_URL` di `pos/apps/web/Dockerfile` sempat diubah ke `http://2m-pos-api:4000`; dengan ekspor statis, Dockerfile web tidak dipakai Render lagi.
+- **Status 4 Des 2026: repo dan uji lokal selesai (🟨). Belum: langkah [USER] 10 (SQL Supabase), 14 (deploy), 16 (login + ganti password).** Ubah ke ✅ setelah deploy lolos dan URL/memori dicatat di bawah.
+- **Yang dibuat:**
+  - `Dockerfile` root + `docker/entrypoint.sh` + `docker/Caddyfile` + `.dockerignore` + `.gitattributes` (skrip container tetap LF).
+  - Ekspor statis web POS (lihat `pos/ASAL.md`).
+  - `render.yaml`: `2m-sembako-api` jadi `runtime: docker` + env `POS_*`, ditambah static site `2m-pos-web`.
+  - `robots.txt`: `Disallow: /pos-api/`.
+  - SQL `docs/sql/wp03-1-cek-sebelum.sql`, `wp03-2-role-database.sql`, `wp03-3-rollback.sql`.
+  - Panduan `docs/deploy-pos-render.md`, skrip uji `docker/uji-lokal.sh`.
+- **Keputusan yang diambil:**
+  - **`2m-sembako-api` dibuat manual, bukan Blueprint** (dicek di dashboard). Panduan memakai dashboard: Settings → Build → Source → Edit → Runtime Docker (didukung docs Render). Jangan membuat Blueprint untuk service ini: setelan yang tidak tertulis di `render.yaml` dikembalikan ke bawaan. `render.yaml` jadi catatan setelan.
+  - Urutan deploy dipecah: website pindah ke `web_app` dulu (masih Python), baru runtime diganti. Kalau ada masalah, penyebabnya jelas.
+  - `buildFilter.ignoredPaths` **tanpa** `kiosk-web/**` dan `admin-pos-web/**` (beda dari langkah 9): `dist`-nya masih disajikan FastAPI sampai WP-14. WP-14 tidak perlu lagi menghapusnya dari daftar. Ditambah `pos/*.md`.
+  - Static site hanya memasang dependensi web (`npm ci --workspace apps/web`), `NODE_VERSION=24`.
+  - Caddy meneruskan `X-Forwarded-For`/`-Proto` dari Render apa adanya, dan uvicorn jalan dengan `--no-proxy-headers`. Perilaku IP klien dan skema sama persis seperti sebelum ada Caddy.
+  - `trailingSlash: true` membuat `usePathname()` berakhiran `/`, sehingga menu aktif dan `Guard` hak akses menu tidak cocok (ketemu saat uji browser). Diperbaiki dengan `pos/apps/web/src/lib/pathname.ts`.
+  - NestJS butuh env `HOST` (`pos/apps/api/src/main.ts`) supaya bisa mendengar hanya di `127.0.0.1`.
+- **Verifikasi lokal** (`docker/uji-lokal.sh`: Postgres 17 tiruan Supabase dengan role non-superuser, image `2m-all`, static site tiruan lewat Caddy):
+  - SQL role jalan sebagai non-superuser: 13 tabel website milik `web_app`, schema `pos` milik `pos_app`. Migrasi POS dan seed jalan sebagai `pos_app` (42 tabel di `pos`).
+  - **Website sama persis:** 21 alamat (`/`, `/product`, `/about`, `/news`, `/contact`, `/news/1`, `/news/999` 404, `/sitemap.xml`, `/robots.txt`, `/health`, `/health/db`, API publik, aset, `/kiosk`, `/admin-pos`, `/docs`, 404) dibandingkan lewat Caddy vs FastAPI langsung: status, isi, dan header identik. Judul dan canonical `/news/1` benar.
+  - `/pos-api/health` 200 dengan `X-Robots-Tag: noindex`. `/pos-api/auth/me` dan `/pos-api/users` tanpa login 401. `/api/auth/me` di domain website tetap milik FastAPI (404).
+  - **Pengaman #2:** proses FastAPI (user `web`) tanpa satu pun env `POS_*`; NestJS (user `pos`) hanya env POS; Caddy hanya `PORT`. User `web` ditolak membaca `/srv/pos` dan environ NestJS. Hanya port Caddy yang terbuka; FastAPI dan NestJS di `127.0.0.1`.
+  - **Pengaman #1:** `web_app` ditolak `select` dan `create` di schema `pos`; `pos_app` ditolak membaca `public.news` dan `public.users`.
+  - `X-Forwarded-For`, `X-Forwarded-Proto`, dan `Host` sampai ke FastAPI/NestJS tanpa diubah (dicek dengan server pemantul header). Rewrite `/pos-api/x?q` → `/api/x?q` benar.
+  - NestJS dimatikan paksa → container berhenti (kode 137), sehingga Render me-restart. `docker stop` → uvicorn berhenti rapi.
+  - **Memori container:** 247 MB saat diam, 216 MB setelah 60 request (batas starter 512 MB).
+  - Static site tiruan: login, dashboard, Master Barang, layar kasir (Buka shift) jalan. Cookie sesi httpOnly di host static site. Tampilan sama dengan versi lama (`next start`) di Master Barang; menu aktif tersorot setelah perbaikan `pathname.ts`.
+  - Build static site dengan perintah persis `render.yaml` di container Node 24 bersih lolos. `npm test` 63 lolos. `pytest`: folder `tests/` kosong, tidak ada tes. Image `2m-all` 1,2 GB.
+- **Belum bisa dicek lokal:**
+  - Service worker kasir: browser di aplikasi menolak mendaftarkan SW di `localhost`, versi lama pun sama. Cek di WP-06 / WP-12.
+  - Perilaku rewrite static site Render ke URL eksternal untuk POST dan cookie: docs Render tidak menyebutnya. Dicek saat deploy (langkah 6 panduan).
+  - Koneksi ke Supabase sungguhan dengan user `web_app.<ref>` / `pos_app.<ref>` lewat pooler.
+- **Untuk dicatat:**
+  - Dashboard Render menampilkan **"Payment failed"**. User perlu memperbarui kartu sebelum deploy.
+  - Region `2m-sembako-api` adalah Ohio; cek lokasi project Supabase untuk latensi.
+  - `next start` tidak bisa dipakai lagi untuk uji produksi lokal web POS. WP-06 (yang menyebut `next build && next start`) sebaiknya memakai `docker compose up --build` atau `docker/uji-lokal.sh`.
+- **URL setelah deploy:** static site `2m-pos-web`: _(isi)_ · memori di Render: _(isi)_
+- **Catatan percobaan pertama (4 Des, susunan lama, di branch ini):** `docker build` API dengan `dockerContext: ./pos` lolos; CMD `migrate deploy` → seed → API jalan terhadap Postgres kosong (`?schema=pos&connection_limit=4`), `/api/health` 200, `public` tidak tersentuh; `npm test` 63 lolos. Default `ARG API_INTERNAL_URL` di `pos/apps/web/Dockerfile` sempat diubah ke `http://2m-pos-api:4000`; versi baru menggantinya (Dockerfile web sekarang menyajikan ekspor statis untuk docker-compose).
 
 ---
 

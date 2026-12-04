@@ -1,113 +1,158 @@
 # Deploy POS (2m-sembako-pos) di Render
 
-Panduan untuk WP-03. POS jalan sebagai dua service baru di akun Render yang sama dengan website, dari repo yang sama (`hafizhayatillah-bit/2m_marketing-web`), memakai Supabase yang sama dengan schema terpisah `pos`.
+Panduan untuk WP-03 (plan.md, keputusan #6, #7, #11). **Tidak ada web service berbayar baru.**
 
-| Service | Fungsi | Sumber |
+| Di Render | Isi | Biaya |
 |---|---|---|
-| `2m-sembako-api` | Website marketing (FastAPI). **Tidak berubah**, kecuali filter build (lihat bawah). | `render.yaml`, root repo |
-| `2m-pos-api` | API kasir (NestJS + Prisma) | `pos/apps/api/Dockerfile`, konteks `pos/` |
-| `2m-pos-web` | Aplikasi kasir, kiosk, dan back office (Next.js) | `pos/apps/web/Dockerfile`, konteks `pos/` |
+| `2m-sembako-api` (service yang **sama**, domain `2msembako.id`) | Runtime diganti Python → **Docker**. Satu container: Caddy di `$PORT` → FastAPI (website, semua alamat seperti sekarang) dan NestJS (API POS, hanya `/pos-api/*`). | Tetap (plan starter yang sekarang) |
+| `2m-pos-web` (**static site** baru) | Kasir, back office, kiosk (ekspor statis Next.js). `/api/*` diteruskan ke `https://2msembako.id/pos-api/*`. | Gratis |
 
-`2m-pos-web` meneruskan semua `/api/*` ke `2m-pos-api` lewat jaringan privat Render (`http://2m-pos-api:4000`). Jadi browser hanya bicara ke satu alamat (`2m-pos-web`) dan cookie sesi tetap satu domain.
+File terkait: `Dockerfile`, `docker/entrypoint.sh`, `docker/Caddyfile` (root repo), `render.yaml`, `docs/sql/wp03-*.sql`, uji lokal `docker/uji-lokal.sh`.
 
-## Biaya (perkiraan)
+**Pengaman (keputusan #11):**
+1. User database terpisah: `web_app` (website, hanya tabel website di `public`) dan `pos_app` (POS, hanya schema `pos`).
+2. FastAPI jalan sebagai user Linux `web` tanpa satu pun env `POS_*`. NestJS jalan sebagai user `pos` dan hanya menerima env `POS_*` (awalan dibuang).
+3. POS di domain sendiri (static site), jadi cookie sesi POS tidak terbaca dari `2msembako.id`.
+4. Caddy hanya meneruskan `/pos-api/*` ke NestJS. FastAPI dan NestJS hanya mendengar di `127.0.0.1`.
 
-Dua service baru memakai plan `starter` supaya tidak tidur saat toko buka. Harga starter Render saat ini sekitar **US$7 per service per bulan**, jadi tambahan sekitar **US$14 per bulan** (cek harga terbaru di halaman Pricing Render). Tidak ada biaya database baru karena memakai Supabase yang sudah ada. Kalau mau lebih murah, plan bisa diubah ke `free` di `render.yaml`, tapi service akan tidur setelah 15 menit tanpa lalu lintas dan kiosk lambat dibuka. Tidak disarankan untuk toko.
+> `2m-sembako-api` dibuat **manual** (bukan Blueprint). Jangan membuat Blueprint dari `render.yaml` untuk service ini: setelan yang tidak tertulis di file akan dikembalikan ke bawaan Render. `render.yaml` dipakai sebagai catatan setelan; semua langkah di bawah lewat dashboard.
 
-## Sebelum mulai
+## 0. Sebelum mulai
 
-1. Schema `pos` sudah dibuat di Supabase (`create schema if not exists pos;`, selesai di WP-02). Jangan tambahkan `pos` ke *Exposed schemas*.
-2. Siapkan **`DATABASE_URL` Session Pooler** Supabase: Supabase → Project → **Connect** → *Session pooler* (port **5432**). Bukan *Transaction pooler* (port 6543): POS membutuhkan `search_path` per koneksi yang tidak jalan di mode transaction.
-   Bentuknya:
+- **Tagihan Render:** dashboard menampilkan "Payment failed". Perbarui kartu dulu di Render → Billing, supaya service tidak ditangguhkan di tengah peralihan.
+- **Catat setelan lama** `2m-sembako-api` (untuk rencana mundur, langkah 8). Simpan di catatan pribadi, bukan di repo:
+  - Settings → Build: *Build Command* `pip install -r requirements.txt && alembic upgrade head`, *Start Command* `uvicorn app.main:app --host 0.0.0.0 --port $PORT` (cek nilainya sama).
+  - Settings → Health Checks: *Health Check Path* yang sekarang (mungkin kosong).
+  - Environment: nilai `DATABASE_URL` yang sekarang, simpan di password manager.
+- Uji lokal sudah lolos (Catatan WP-03 di `plan.md`).
+
+## 1. Supabase: user database terpisah [USER]
+
+Supabase → SQL Editor:
+
+1. Jalankan **`docs/sql/wp03-1-cek-sebelum.sql`** (hanya membaca). Kirim hasilnya ke Claude. Yang dicek: tabel website lengkap dan pemiliknya `postgres`, `web_app`/`pos_app` belum ada, schema `pos` kosong.
+2. Buka **`docs/sql/wp03-2-role-database.sql`**, ganti `GANTI_PASSWORD_WEB_APP` dan `GANTI_PASSWORD_POS_APP` dengan dua password acak yang berbeda (min. 20 karakter, **huruf dan angka saja** supaya tidak perlu URL-encode), lalu jalankan seluruhnya. Simpan kedua password di password manager. **Jangan** simpan file yang sudah berisi password ke repo.
+3. Hasil akhir query harus: 13 tabel website milik `web_app`, schema `pos` milik `pos_app`.
+
+Website masih jalan seperti biasa (masih memakai user `postgres`) sampai langkah 2.
+
+## 2. Website pindah ke user `web_app` (masih runtime Python) [USER]
+
+Langkah ini menguji user database baru **sebelum** runtime diganti, jadi kalau ada masalah penyebabnya jelas.
+
+1. Susun `DATABASE_URL` baru: salin `DATABASE_URL` lama, ganti bagian user dan password saja.
+   - Lama: `postgresql://postgres.<ref-project>:<password-lama>@<host-pooler>:5432/postgres`
+   - Baru: `postgresql://web_app.<ref-project>:<password-web_app>@<host-pooler>:5432/postgres`
+   (Session Pooler port 5432 tetap. Format user di pooler Supabase: `<role>.<ref-project>`.)
+2. Render → `2m-sembako-api` → **Environment** → ubah `DATABASE_URL` → **Save, rebuild, and deploy**.
+3. Setelah *Live*: buka `https://2msembako.id/health/db` (harus `{"status":"ok","db":"connected"}`), beranda, satu berita, dan login admin website. Kalau gagal: kembalikan `DATABASE_URL` lama, lalu kirim log ke Claude.
+
+## 3. Isi env POS di `2m-sembako-api` [USER]
+
+Environment → **Add Environment Variable**, lalu pilih **Save only** (belum perlu deploy). Proses Python sekarang tidak memakai env ini.
+
+| Key | Nilai |
+|---|---|
+| `POS_DATABASE_URL` | `postgresql://pos_app.<ref-project>:<password-pos_app>@<host-pooler>:5432/postgres?schema=pos&connection_limit=4&sslmode=require` |
+| `POS_SESSION_TTL_HOURS` | `12` |
+| `POS_LOGIN_MAX_ATTEMPTS` | `5` |
+| `POS_LOGIN_LOCK_MINUTES` | `15` |
+| `POS_SEED_ADMIN_USERNAME` | username Superadmin POS pertama |
+| `POS_SEED_ADMIN_NAME` | nama tampilan |
+| `POS_SEED_ADMIN_PASSWORD` | min. 10 karakter, huruf dan angka. Hanya membuat akun pertama; tidak menimpa password yang sudah diganti. |
+| `POS_SEED_DEMO_USERS` | `false` |
+| `POS_PAYMENT_PROVIDER` | `manual` |
+| `POS_MANUAL_QRIS_IMAGE_URL` | boleh kosong (QRIS bisa diunggah dari back office) |
+| `POS_CORS_ORIGINS` | sementara `https://2msembako.id`; diganti di langkah 6 |
+
+`POS_DATABASE_URL` wajib Session Pooler (5432), **bukan** Transaction pooler (6543): POS memakai `search_path` per koneksi.
+
+## 4. Ganti runtime ke Docker [USER]
+
+1. Merge branch WP-03 ke `main` dan push (Claude bisa melakukannya kalau diminta). Auto-deploy akan membangun versi Python sekali lagi. Tidak apa-apa, hasilnya sama seperti sekarang plus `robots.txt` baru.
+2. `2m-sembako-api` → **Settings → Build → Source → Edit** → pada dialog *Update Source* pilih Runtime **Docker**:
+   - Dockerfile Path: `./Dockerfile`
+   - Docker Build Context Directory: `.`
+   - Docker Command: kosong (pakai `ENTRYPOINT` di Dockerfile)
+   Lalu **Deploy**.
+3. Settings → **Health Checks** → Health Check Path: `/health`.
+4. Settings → **Build Filters** → *Ignored Paths*: `pos/apps/web/**`, `docs/**`, `plan.md`, `pos/*.md`.
+5. Pantau **Logs**. Urutan normal:
    ```
-   postgresql://postgres.<ref-project>:<password-db>@<host-pooler>:5432/postgres?schema=pos&connection_limit=4&sslmode=require
+   [entrypoint] Migrasi website (alembic upgrade head)...
+   [entrypoint] Migrasi POS (prisma migrate deploy) + seed...
+   Applying migration `20261204035235_awal`
+   Seed selesai: 9 cabang, izin aksi & pengaturan bawaan siap.
+   [entrypoint] Berjalan: FastAPI pid ..., NestJS pid ..., Caddy pid ... (port 10000).
    ```
-   - Awalan harus `postgresql://` (bukan `postgresql+psycopg2://` seperti yang mungkin dipakai website). Cara cepat: salin `DATABASE_URL` dari `2m-sembako-api`, ubah awalannya, lalu tambahkan tiga parameter di ujung.
-   - Kalau password berisi karakter khusus (`@ : / ? # %`), ubah ke bentuk URL-encoded.
-   - `schema=pos`: tabel POS masuk schema `pos`. `connection_limit=4`: maksimal 4 koneksi dari API ini (hemat batas Supabase). `sslmode=require`: SSL wajib.
-3. Siapkan nilai: username, nama, dan password awal Superadmin POS (password minimal 10 karakter, huruf dan angka). Password ini hanya dipakai saat seed pertama; setelah login, **ganti**.
-4. Pastikan perubahan WP-03 ada di `main` dan sudah di-push (Render membaca dari GitHub).
+   Kalau migrasi atau start gagal, container berhenti dan Render **tetap memakai deploy lama** (website tidak mati). Kirim log ke Claude, tanpa password.
+6. Cek: `https://2msembako.id/` (beranda), satu `/news/<id>`, `/sitemap.xml`, `/robots.txt` (ada `Disallow: /pos-api/`), dan `https://2msembako.id/pos-api/health` → `{"status":"ok",...}`.
 
-## Cara A: service lama dibuat lewat Blueprint
+Nama domain `2msembako.id`, URL `.onrender.com`, dan setelan lain service ini tidak berubah karena service-nya tetap sama.
 
-Cek dulu: dashboard Render → `2m-sembako-api` → Settings. Kalau ada bagian **Blueprint** yang menautkan ke `render.yaml`, pakai cara ini.
+## 5. Static site `2m-pos-web` [USER]
 
-1. Dashboard → **Blueprints** → pilih Blueprint repo ini → **Manual Sync** (atau tunggu sinkronisasi otomatis setelah push).
-2. Render menampilkan rencana perubahan. Pastikan isinya:
-   - `2m-sembako-api`: hanya perubahan **Build Filter** (abaikan `pos/**`, `docs/**`, `plan.md`). Tidak ada perubahan lain.
-   - `2m-pos-api` dan `2m-pos-web`: **dibuat baru**.
-   Kalau Render berniat membuat ulang atau menghapus `2m-sembako-api`, **batalkan** dan kabari saya.
-3. Isi env yang `sync: false` untuk `2m-pos-api` (daftar di bawah). Untuk `CORS_ORIGINS` belum bisa diisi (URL web belum ada); isi sementara `http://localhost:3000`, ubah di langkah "Setelah deploy".
-4. Klik **Apply**. Render membangun kedua service.
+Render → **New → Static Site** → repo `hafizhayatillah-bit/2m_marketing-web`:
 
-## Cara B: service lama dibuat manual
+| Setelan | Nilai |
+|---|---|
+| Name | `2m-pos-web` |
+| Branch | `main` |
+| Root Directory | kosong |
+| Build Command | `cd pos && npm ci --workspace apps/web --include-workspace-root=false --no-audit --no-fund && npm run build -w apps/web` |
+| Publish Directory | `pos/apps/web/out` |
+| Environment | `NODE_VERSION` = `24`, `NEXT_TELEMETRY_DISABLED` = `1` |
+| Build Filters → Included Paths | `pos/apps/web/**`, `pos/package*.json` |
 
-Buat dua Web Service lewat **New → Web Service → repo ini**, satu per satu, dengan setelan persis seperti `render.yaml`:
+Setelah dibuat:
+- **Redirects/Rewrites** → Add Rule: Source `/api/*`, Destination `https://2msembako.id/pos-api/*`, Action **Rewrite**.
+- **Headers** → tambahkan:
 
-**`2m-pos-api`**
-- Language/Runtime: **Docker**. Region: **Singapore**. Instance type: **Starter**.
-- Branch: `main`. Root Directory: kosong.
-- Dockerfile Path: `./pos/apps/api/Dockerfile`. Docker Build Context Directory: `./pos`.
-- Health Check Path: `/api/health`.
-- Build Filter → Included Paths: `pos/apps/api/**` dan `pos/package*.json`.
-- Env: lihat tabel di bawah.
+  | Path | Name | Value |
+  |---|---|---|
+  | `/*` | `X-Frame-Options` | `DENY` |
+  | `/*` | `X-Content-Type-Options` | `nosniff` |
+  | `/*` | `Referrer-Policy` | `strict-origin-when-cross-origin` |
+  | `/*` | `X-Robots-Tag` | `noindex, nofollow` |
+  | `/sw.js` | `Cache-Control` | `no-cache, no-store, must-revalidate` |
 
-**`2m-pos-web`**
-- Runtime: **Docker**. Region: **Singapore** (harus sama dengan API, supaya jaringan privat jalan). Instance type: **Starter**.
-- Dockerfile Path: `./pos/apps/web/Dockerfile`. Docker Build Context Directory: `./pos`.
-- Build Filter → Included Paths: `pos/apps/web/**` dan `pos/package*.json`.
-- Env: `API_INTERNAL_URL` = `http://2m-pos-api:4000`.
+Catat URL-nya (mis. `https://2m-pos-web.onrender.com`). Domain sendiri (`pos.2msembako.id`) opsional: Settings → Custom Domains, lalu CNAME di DNS. **Jangan** pakai path di `2msembako.id`.
 
-Lalu, supaya perubahan di `pos/` tidak ikut memicu deploy website: `2m-sembako-api` → Settings → Build & Deploy → **Build Filters** → *Ignored Paths*: `pos/**`, `docs/**`, `plan.md`. Hanya itu yang diubah di service website.
+## 6. Sambungkan dan login [USER]
 
-## Env `2m-pos-api`
+1. `2m-sembako-api` → Environment → `POS_CORS_ORIGINS` = URL static site (tanpa `/` di akhir) → **Save, rebuild, and deploy**.
+2. Buka `https://<static-site>/login` → login `POS_SEED_ADMIN_USERNAME` / `POS_SEED_ADMIN_PASSWORD` → **langsung ganti password** di `https://<static-site>/ganti-password`.
+3. Admin → Data Cabang: 9 cabang, termasuk Jatibening Baru (`8345007`).
 
-| Key | Nilai | Catatan |
-|---|---|---|
-| `NODE_ENV` | `production` | Cookie sesi jadi `Secure`. |
-| `PORT` | `4000` | Harus 4000 supaya alamat privat tetap `http://2m-pos-api:4000`. |
-| `DATABASE_URL` | URL Session Pooler + `?schema=pos&connection_limit=4&sslmode=require` | **Rahasia.** Lihat "Sebelum mulai". |
-| `SESSION_TTL_HOURS` | `12` | |
-| `LOGIN_MAX_ATTEMPTS` | `5` | |
-| `LOGIN_LOCK_MINUTES` | `15` | |
-| `SEED_ADMIN_USERNAME` | pilihan Anda | Username Superadmin pertama. |
-| `SEED_ADMIN_NAME` | pilihan Anda | Nama tampilan. |
-| `SEED_ADMIN_PASSWORD` | pilihan Anda, min. 10 karakter | **Rahasia.** Hanya membuat akun pertama; tidak menimpa password yang sudah diganti. |
-| `SEED_DEMO_USERS` | `false` | Jangan `true` di produksi. |
-| `CORS_ORIGINS` | URL publik `2m-pos-web` | Contoh `https://2m-pos-web.onrender.com`. Tanpa garis miring di akhir. |
-| `PAYMENT_PROVIDER` | `manual` | |
-| `MANUAL_QRIS_IMAGE_URL` | boleh kosong | Gambar QRIS statis juga bisa diunggah dari Admin → Toko & Pembayaran. |
+## 7. Verifikasi akhir
 
-## Urutan deploy
+- Website `2msembako.id`: beranda, `/product`, `/news`, satu `/news/<id>` (judul tab dan canonical sama seperti sebelumnya), `/sitemap.xml`, `/robots.txt`, admin website.
+- Google Search Console → **Inspeksi URL** untuk satu artikel → *Test live URL*: halaman bisa diambil.
+- `https://2msembako.id/pos-api/health` OK; login POS di static site berhasil.
+- Render → `2m-sembako-api` → **Metrics**: memori di bawah ±400 MB (batas starter 512 MB). Kalau mendekati batas, naikkan plan **service yang sama**.
+- Supabase → Database → **Connections**: website maks 7 + POS maks 4 per container. Saat deploy, container lama dan baru sempat jalan bersamaan (±22).
 
-1. Deploy **`2m-pos-api`** dulu. Di log harus terlihat: `Applying migration ... awal`, `All migrations have been successfully applied`, `Seed selesai: 9 cabang ...`, lalu `Nest application successfully started`. Status service jadi *Live* setelah `/api/health` OK.
-2. Deploy **`2m-pos-web`**. Setelah *Live*, salin URL publiknya (di bagian atas halaman service).
-3. **Setelah deploy:** buka `2m-pos-api` → Environment → ubah `CORS_ORIGINS` ke URL `2m-pos-web` tadi → Save (Render memulai ulang API otomatis).
+## 8. Rencana mundur
 
-## Verifikasi
+Kalau website bermasalah setelah langkah 4:
 
-1. `https://<2m-pos-api>/api/health` mengembalikan `{"status":"ok",...}`. (API tidak harus dibuka publik; kalau mau cek lewat web: `https://<2m-pos-web>/api/health`, hasilnya sama.)
-2. Buka `https://<2m-pos-web>/login` → login dengan `SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD` → **langsung ganti password** di `https://<2m-pos-web>/ganti-password`.
-3. Di Admin → Data Cabang terlihat 9 cabang, termasuk **Jatibening Baru** (kode `8345007`).
-4. Website marketing (`2m-sembako-api`) masih normal: beranda, produk, berita, promo. Di dashboard, pastikan `2m-sembako-api` **tidak** ikut dibuat ulang dan setelannya tidak berubah (tab Events: tidak ada deploy yang tidak diminta).
-5. Supabase → Database → **Connections**: jumlah koneksi wajar (website maks 7, POS maks 4 per instance).
+1. `2m-sembako-api` → Settings → Build → Source → Edit → Runtime **Python 3**, Build Command `pip install -r requirements.txt && alembic upgrade head`, Start Command `uvicorn app.main:app --host 0.0.0.0 --port $PORT` → Deploy. Website kembali seperti sebelum WP-03 (env `POS_*` diabaikan proses Python).
+2. Kalau masalahnya di user database: kembalikan `DATABASE_URL` lama (user `postgres`), deploy, lalu (opsional) jalankan `docs/sql/wp03-3-rollback.sql` di Supabase.
+
+Static site `2m-pos-web` bisa dihapus kapan saja tanpa memengaruhi website.
 
 ## Kalau gagal
 
-Tempel log dari Render (service → **Logs**) ke chat, tanpa password atau URL database lengkap.
+Tempel log Render (service → **Logs**) ke chat, **tanpa** password atau URL database lengkap.
 
 | Gejala di log | Penyebab umum |
 |---|---|
-| `P1001` / `Can't reach database server` | Host atau port `DATABASE_URL` salah; pastikan Session Pooler (5432). |
-| `password authentication failed` | Password salah atau belum di-URL-encode. Username pooler berbentuk `postgres.<ref-project>`. |
-| `SELF_SIGNED_CERT` / SSL | `sslmode=require` belum ada di URL. |
-| `schema "pos" does not exist` | `create schema if not exists pos;` belum dijalankan di Supabase. |
-| `prepared statement ... does not exist` / error `search_path` | Memakai Transaction pooler (6543). Ganti ke Session pooler (5432). |
-| `SEED_ADMIN_PASSWORD wajib diisi` | Env belum diisi atau kurang dari 10 karakter. |
-| Web 502 / "Failed to proxy" | `2m-pos-api` belum Live, atau beda region dengan `2m-pos-web`. |
-| Login gagal / CORS error di browser | `CORS_ORIGINS` belum sama persis dengan URL `2m-pos-web`. |
-| Build web gagal di `npm run build` | Tempel log build; jangan ubah `API_INTERNAL_URL` ke URL publik. |
-
-## Domain sendiri (opsional)
-
-Kalau ingin `pos.<domain>`: Render → `2m-pos-web` → Settings → Custom Domains, lalu ubah `CORS_ORIGINS` di API ke domain itu. Tidak wajib untuk WP-03.
+| `password authentication failed for user "web_app"` / `"pos_app"` | Password salah, atau user pooler bukan `<role>.<ref-project>`. |
+| `permission denied for table ...` (website) | Tabel belum dipindah ke `web_app`; cek hasil `wp03-1-cek-sebelum.sql`. |
+| `permission denied for schema pos` (POS) | `POS_DATABASE_URL` memakai user lain, atau SQL bagian 2 belum jalan. |
+| `P1001` / `Can't reach database server` | Host/port salah; pakai Session Pooler (5432). |
+| `prepared statement ... does not exist` | Memakai Transaction pooler (6543). |
+| `SEED_ADMIN_PASSWORD wajib diisi` | `POS_SEED_ADMIN_PASSWORD` kosong atau kurang dari 10 karakter. |
+| `PERINGATAN: tidak ada env POS_*` | Env POS belum diisi (langkah 3). |
+| Static site: login gagal / 404 di `/api/...` | Rule rewrite belum ada atau salah ketik; harus `https://2msembako.id/pos-api/*`. |
+| Deploy gagal karena memori (OOM) | Naikkan plan `2m-sembako-api` satu tingkat; kabari Claude. |

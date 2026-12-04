@@ -1,6 +1,6 @@
 'use client';
 import { editAllowed, useMenuAccess } from '@/lib/menu-access';
-import { usePathname } from 'next/navigation';
+import { usePathname } from '@/lib/pathname';
 import { usePager } from './pager';
 
 /* Halaman CRUD persis preview crudHTML: headHTML + toolbarHTML (cari, filter, status, Import/Export, + Tambah)

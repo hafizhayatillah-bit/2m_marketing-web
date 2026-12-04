@@ -1,7 +1,8 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
+import { usePathname } from '@/lib/pathname';
 import { api, ApiError, type Me, type Role } from './api';
 import { BrandLoader } from '@/components/brand-loader';
 

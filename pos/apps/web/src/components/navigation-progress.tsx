@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname } from '@/lib/pathname';
 
 /**
  * Garis progres biru tipis di atas layar setiap pindah menu utama (keputusan Hadad:

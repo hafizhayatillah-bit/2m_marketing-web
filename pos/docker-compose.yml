@@ -56,8 +56,6 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
-      args:
-        API_INTERNAL_URL: http://api:4000
     restart: unless-stopped
     environment:
       API_INTERNAL_URL: http://api:4000

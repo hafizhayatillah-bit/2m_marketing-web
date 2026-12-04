@@ -107,7 +107,7 @@ postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.co
 - **Pakai Session pooler (port 5432), bukan Transaction pooler (port 6543).** `search_path` diatur per koneksi, jadi butuh mode sesi. Karena itu juga tidak perlu `pgbouncer=true`. Website (`app/database.py`) juga memakai Session pooler.
 - Prisma 7 memakai driver adapter `pg`. Parameter `schema` dan `connection_limit` tidak dibaca oleh `pg`, jadi diterjemahkan di `pg-adapter.ts`.
 
-**Batas koneksi.** Website: `pool_size=5` + `max_overflow=2`, jadi maksimal **7**. POS: maksimal **4** per instance. Saat start, `migrate deploy` dan seed masing-masing memakai 1 koneksi sebentar. Saat Render deploy ulang POS, instance lama dan baru bisa hidup bersamaan sebentar (4 + 4). Puncak terburuk sekitar 15 koneksi. Biasanya jauh di bawah itu, karena pool hanya membuka koneksi saat dibutuhkan. Bandingkan dengan **Pool Size** di Supabase → Database → Settings → Connection pooling, dan pantau di Database → Connections. Kalau mepet, turunkan ke `connection_limit=3`.
+**Batas koneksi.** Website: `pool_size=5` + `max_overflow=2`, jadi maksimal **7**. POS: maksimal **4** per instance. Website dan API POS ada di satu container (WP-03), jadi satu container maksimal 11. Saat start, `migrate deploy` dan seed masing-masing memakai 1 koneksi sebentar. Saat Render deploy ulang, container lama dan baru bisa hidup bersamaan sebentar, jadi puncak terburuk sekitar 22 koneksi. Biasanya jauh di bawah itu, karena pool hanya membuka koneksi saat dibutuhkan. Bandingkan dengan **Pool Size** di Supabase → Database → Settings → Connection pooling, dan pantau di Database → Connections. Kalau mepet, turunkan ke `connection_limit=3`.
 
 **Sekali saja, sebelum deploy pertama:** jalankan di Supabase → SQL Editor:
 
@@ -117,7 +117,14 @@ create schema if not exists pos;
 
 Jangan tambahkan `pos` ke **Exposed schemas** (Settings → API), supaya tabel POS tidak bisa dibaca lewat API publik Supabase.
 
-**Saat API start** (`apps/api/Dockerfile`): `prisma migrate deploy` (hanya migrasi yang belum jalan) → seed → API. Seed aman diulang. Cabang, izin aksi, dan pengaturan hanya dibuat kalau belum ada. Password user, izin yang sudah diubah, dan nilai pengaturan tidak ditimpa. Produksi: `SEED_DEMO_USERS=false`.
+**Saat API start** (`apps/api/Dockerfile`; di Render: `docker/entrypoint.sh` di root repo): `prisma migrate deploy` (hanya migrasi yang belum jalan) → seed → API. Seed aman diulang. Cabang, izin aksi, dan pengaturan hanya dibuat kalau belum ada. Password user, izin yang sudah diubah, dan nilai pengaturan tidak ditimpa. Produksi: `SEED_DEMO_USERS=false`.
+
+## Produksi di Render (sejak WP-03)
+
+- **API POS** jalan di dalam container service website `2m-sembako-api` (`Dockerfile` root), di belakang Caddy pada `https://2msembako.id/pos-api/*`. Env POS di Render diberi awalan `POS_` (mis. `POS_DATABASE_URL`) dan hanya diterima proses POS. User database produksi: `pos_app` (hanya schema `pos`), bukan `postgres`.
+- **Web POS** (kasir, back office, kiosk) adalah **static site** `2m-pos-web`: ekspor statis Next.js (`apps/web/out/`), `/api/*` diteruskan ke `https://2msembako.id/pos-api/*`.
+- Langkah deploy dan rencana mundur: `docs/deploy-pos-render.md` di root repo. Uji lokal susunan produksi: `bash docker/uji-lokal.sh` dari root repo.
+- Halaman yang memakai `usePathname` harus mengimpor dari `@/lib/pathname` (bukan `next/navigation`), karena ekspor statis memakai `trailingSlash`.
 
 ## Catatan
 

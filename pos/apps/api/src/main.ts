@@ -21,7 +21,8 @@ async function bootstrap() {
   });
   app.enableShutdownHooks();
   const port = Number(process.env.PORT ?? 4000);
-  await app.listen(port, '0.0.0.0');
+  // HOST=127.0.0.1 di container Render (hanya Caddy yang membuka port ke luar); bawaan tetap 0.0.0.0.
+  await app.listen(port, process.env.HOST ?? '0.0.0.0');
   Logger.log(`API 2M Sembako berjalan di http://localhost:${port}/api`, 'Bootstrap');
 }
 
