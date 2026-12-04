@@ -166,6 +166,12 @@ export class CommerceService {
     return { swalayan: store.swalayan, branchName: branch.name, storeName: typeof app?.value === 'string' && app.value ? app.value : '2M Sembako' };
   }
 
+  /** Sinyal hidup kiosk. `deviceFromToken` sudah memperbarui `lastSeenAt` (paling sering tiap 30 detik). */
+  async kioskPing(token: string | undefined) {
+    await this.deviceFromToken(token);
+    return { ok: true };
+  }
+
   async deviceFromToken(token: string | undefined) {
     if (!token) throw new UnauthorizedException('Perangkat belum dipasangkan');
     const dev = await this.prisma.kioskDevice.findUnique({ where: { tokenHash: hashCode(token) } });

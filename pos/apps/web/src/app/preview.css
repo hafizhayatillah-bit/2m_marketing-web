@@ -524,6 +524,10 @@ html.kiosk-kunci input,html.kiosk-kunci textarea{-webkit-user-select:text;user-s
 .kpairw{align-items:center;justify-content:center;min-height:100dvh}
 .kpair{background:var(--surface);border-radius:24px;padding:32px 28px;width:min(440px,92vw);display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;box-shadow:0 8px 30px rgba(0,52,155,.12)}
 .kpair h1{margin:0;font-size:26px}.kpair p{margin:0;color:var(--muted)}
+/* Kiosk offline (WP-06) */
+.kofl{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-radius:12px;background:var(--warning-50);color:var(--warning);padding:10px 14px;font-size:15px;font-weight:600}
+.kofl b{border-radius:999px;background:var(--warning);color:var(--surface);padding:2px 10px;font-size:13px;letter-spacing:.02em;text-transform:uppercase}
+.koffline .kbtn{margin-top:6px}
 .kdots{display:flex;gap:12px;margin:6px 0}.kdots i{width:18px;height:18px;border-radius:50%;border:2px solid var(--brand)}.kdots i.on{background:var(--brand)}
 .kkeys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%}.kkeys button{min-height:62px;border:none;border-radius:14px;background:var(--brand-50);font-size:24px;font-weight:700;color:var(--ink)}
 .kkeys button:disabled{opacity:.4}.kkeys .ok{background:var(--brand);color:#fff;font-size:16px}
