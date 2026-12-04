@@ -42,6 +42,8 @@ export class KioskController {
   pair(@Ip() ip: string, @Body(new ZodPipe(pairSchema)) b: z.infer<typeof pairSchema>) { return this.c.pair(ip, b.code); }
   /** Mode kiosk cabang perangkat ini: `{ swalayan, branchName, storeName }`. */
   @Get('config') config(@Headers('x-kiosk-token') t: string) { return this.c.kioskConfig(t); }
+  /** Sinyal hidup tiap 60 detik: memperbarui `lastSeenAt` supaya kiosk yang diam tetap terlihat Online. */
+  @Post('ping') @HttpCode(200) ping(@Headers('x-kiosk-token') t: string) { return this.c.kioskPing(t); }
   @Get('catalog') async catalog(@Headers('x-kiosk-token') t: string, @Query('q') q?: string) { const d = await this.c.deviceFromToken(t); return this.c.catalog(d.branchId, 'KIOSK', q); }
   @Post('orders') async order(@Headers('x-kiosk-token') t: string, @Body(new ZodPipe(kioskOrder)) b: z.infer<typeof kioskOrder>) {
     const d = await this.c.deviceFromToken(t);

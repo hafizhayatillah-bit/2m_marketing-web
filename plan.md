@@ -32,7 +32,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 03 | Render: satu web service Docker + static site POS | 02 | Opus 5.5 | high | ✅ |
 | 04 | Sakelar swalayan per cabang + `GET /kiosk/config` (#0) | 01 | Opus 5.5 | medium | ✅ |
 | 05 | Kunci layar (#1) + paket setup PC toko (#5) | 04 | Sonnet 5.5 | high | ✅ |
-| 06 | Kiosk offline (#2) + sinyal hidup & katalog berkala (#9) | 04 | Opus 5.5 | high | ⬜ |
+| 06 | Kiosk offline (#2) + sinyal hidup & katalog berkala (#9) | 04 | Opus 5.5 | high | ✅ |
 | 07 | Cetak struk otomatis (#3) | 04 | Opus 5.5 | medium | ⬜ |
 | 08 | Panel PIN staf di kiosk (#4) + lepas pairing pakai PIN (#11) | 04 | Opus 5.5 | high | ⬜ |
 | 09 | UX kiosk semua cabang (#6, #7, #8, #10, #12) | 01 | Sonnet 5.5 | high | ⬜ |
@@ -416,6 +416,34 @@ Rute di Caddy:
 - Di build produksi lokal (`next build && next start`, bukan `next dev`): buka kiosk, matikan jaringan lewat DevTools, reload → kiosk tetap terbuka dengan katalog dan pita offline. Nyalakan jaringan → pulih sendiri.
 - Halaman `/kasir` offline tetap berperilaku seperti sebelumnya.
 - Di Admin → Perangkat Kiosk, kiosk yang diam tetap terlihat Online.
+
+**Catatan**
+- **Selesai 4 Des 2026 (✅, lokal; belum di-deploy).** Branch `wp-06-kiosk-offline`. Rincian file di `pos/ASAL.md`.
+- **Yang dibuat:**
+  - API `POST /api/kiosk/ping` (token kiosk) memperbarui `lastSeenAt`. Kiosk memanggilnya tiap 60 detik, semua cabang.
+  - `sw.js`: cabang `/kiosk` dengan cache terpisah `kiosk-v1` (halaman jaringan dulu, `/_next/static` cache dulu, logo jaringan dulu). `/api/*` kiosk tidak pernah di-cache. Halaman kiosk mengirim daftar file yang sudah dimuat ke SW, jadi **pembukaan pertama pun sudah punya cadangan** (tanpa ini cadangan baru ada setelah dibuka ulang). File statis deploy lama dibuang dari `kiosk-v1`. Kalau halaman belum pernah tersimpan, SW menampilkan HTML "Kiosk sedang offline" yang refresh sendiri tiap 15 detik.
+  - Halaman kiosk: katalog berkala 60 dtk (keranjang kosong) / 15 dtk (ada isi), isi keranjang dipotong kalau stok turun dengan pesan "Stok berubah: … tinggal N". Harga baru ikut terpakai diam-diam. Kegagalan pembaruan berkala tidak memunculkan pesan error.
+  - Swalayan saja: SW dipasang, katalog terakhir di `localStorage` `kiosk-katalog`, pita "Offline · Katalog terakhir HH.MM" + tombol bayar "Bayar dikunci (offline)", layar "Kiosk sedang offline" + tombol "Coba sekarang" kalau belum ada katalog, coba ulang tiap 10 detik, juga langsung saat event `online`.
+- **Keputusan:**
+  - "Offline" = fetch gagal (status 0) atau 5xx dari proxy/server. 4xx bukan offline (pesan error biasa tetap tampil). `navigator.onLine` tidak dipakai karena tidak bisa dipercaya.
+  - SW tetap satu file `sw.js` (scope `/`) untuk kasir dan kiosk, karena satu origin hanya bisa punya satu SW per scope. Pemisahannya lewat nama cache.
+  - Pesanan yang sudah menunggu bayar saat internet putus tidak diubah: polling status tetap jalan dan pulih sendiri.
+- **Verifikasi:**
+  - `npm test`: 78 lolos (7 baru di `test/kiosk-offline.test.ts`). `npm run typecheck -w apps/web`, `npm run build -w apps/api`, `npm run build -w apps/web` (ekspor statis) lolos.
+  - **Build produksi lokal** (`apps/web/out` disajikan server statis + proxy `/api` ke API `dist`, Postgres 17 sementara di Docker, sudah dihapus). Pengganti "matikan jaringan lewat DevTools": server uji memutus semua koneksi (`ERR_EMPTY_RESPONSE`), karena panel browser aplikasi tidak punya DevTools.
+    - Kiosk Jatibening Baru (swalayan) dipasangkan lewat UI → SW aktif, `kiosk-v1` berisi `/kiosk/`, logo, dan 11 file statis. Putus + reload → halaman terbuka dari cache, katalog terakhir tampil, pita Offline, tombol bayar terkunci. Sambung lagi → pulih sendiri dalam ±10 detik, keranjang 3 → 2 setelah stok diturunkan di DB uji.
+    - Tanpa katalog tersimpan + putus → layar "Kiosk sedang offline" → sambung → katalog tampil sendiri. Tanpa halaman tersimpan di SW → HTML offline cadangan (503) → sambung → refresh sendiri ke kiosk.
+    - Kiosk diam ±70 detik → `lastSeenAt` tetap baru; Admin → Perangkat Kiosk: JB "Online, baru saja", kiosk Pusat yang tidak dibuka "Offline".
+    - `/kasir` putus + reload → tetap terbuka dengan data cache (`/kasir/`, `auth/me`, `shifts/current`, `sales/catalog` di `kasir-v1`), sama seperti sebelumnya. File statis kasir tetap di `kasir-v1`.
+    - Kiosk Pusat (non-swalayan): tidak menyimpan katalog, saat putus tidak ada pita, tombol bayar tidak dikunci, tidak ada pesan error dari pembaruan berkala.
+- **Belum bisa dicek:**
+  - Di Chrome sungguhan dengan DevTools "Offline" dan di PC toko (watchdog + reload harian 04.00 saat internet mati). Disarankan di WP-12 / WP-13.
+  - Di static site Render (header `Cache-Control: no-cache` untuk `/sw.js` sudah ada di `render.yaml`, jadi update SW langsung terpakai).
+- **Untuk WP berikutnya:**
+  - WP-07 (cetak struk): logo struk bisa memakai `/logo-2m.png` yang sudah di-cache SW kiosk. Jangan cetak saat `offlineAktif`.
+  - WP-08 (panel PIN): panel staf butuh API, jadi tampilkan pesan offline kalau `dianggapOffline(status)`. Ping tiap 60 detik bisa dipakai untuk perintah jarak jauh "Muat ulang" (#9 opsional, belum dibuat).
+  - WP-09: `potongKeranjang` sudah menangani batas stok; keypad jumlah (#7) cukup memakai `l.unit.available` yang ikut diperbarui.
+  - Foto produk (`/api/img/...`) tidak di-cache, jadi offline tampil kotak warna. Kalau perlu foto offline, butuh pengecualian `/api/img/*` di SW (bukan data sensitif), diputuskan nanti.
 
 ---
 

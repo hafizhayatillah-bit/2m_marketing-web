@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { rp } from '@/lib/fmt';
 import { kunciKiosk } from '@/lib/kiosk-kunci';
 import { clearKioskConfig, KioskModeProvider, saveKioskConfig, useKioskMode } from '@/lib/kiosk-mode';
+import { bacaKatalog, hapusKatalog, pasangSwKiosk, simpanKatalog } from '@/lib/kiosk-offline';
+import { dianggapOffline, jedaKatalog, PING_MS, potongKeranjang } from '@/lib/kiosk-offline-rules';
 
 interface Unit { unitName: string; conversion: number; price: number; available: number }
 interface Prod { id: string; code: string; name: string; img?: string | null; category: string; units: Unit[] }
@@ -16,11 +18,18 @@ const KEY = 'kiosk-pairing';
 const IDLE_MS = 90_000;
 
 async function kfetch<T>(path: string, token: string | null, init: { method?: string; json?: unknown } = {}): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    method: init.method ?? 'GET',
-    headers: { ...(init.json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { 'x-kiosk-token': token } : {}) },
-    body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method: init.method ?? 'GET',
+      headers: { ...(init.json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { 'x-kiosk-token': token } : {}) },
+      body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
+      cache: 'no-store',
+    });
+  } catch {
+    // jaringan putus: status 0 supaya bisa dibedakan dari penolakan server
+    const e = new Error('Tidak ada koneksi internet. Coba lagi.') as Error & { status: number }; e.status = 0; throw e;
+  }
   if (!res.ok) {
     let m = 'Terjadi kesalahan. Coba lagi.';
     try { const b = await res.json(); m = Array.isArray(b.message) ? b.message[0] : b.message ?? m; } catch { /* bukan JSON */ }
@@ -37,7 +46,7 @@ export default function KioskPage() {
     setReady(true);
   }, []);
   if (!ready) return null;
-  const unpair = () => { try { localStorage.removeItem(KEY); } catch { /* abaikan */ } clearKioskConfig(); setPair(null); };
+  const unpair = () => { try { localStorage.removeItem(KEY); } catch { /* abaikan */ } clearKioskConfig(); hapusKatalog(); setPair(null); };
   if (!pair) return <PairScreen onDone={(p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* abaikan */ } saveKioskConfig({ swalayan: p.swalayan === true, branchName: p.branchName, storeName: '2M Sembako' }); setPair(p); }} />;
   return (
     <KioskModeProvider token={pair.token} initial={{ swalayan: pair.swalayan === true, branchName: pair.branchName, storeName: '2M Sembako' }} onUnauthorized={unpair}>
@@ -89,12 +98,72 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
   const clientKey = useRef(crypto.randomUUID());
   const lastTouch = useRef(Date.now());
   const taps = useRef(0);
+  // Offline (WP-06): hanya berpengaruh ke tampilan saat swalayan; cabang lain tetap seperti sebelumnya.
+  const [offline, setOffline] = useState(false);
+  const [dimuat, setDimuat] = useState(false);
+  const dimuatRef = useRef(false);
+  const [katalogAt, setKatalogAt] = useState<number | null>(null);
+  const [info, setInfo] = useState('');
+  const swalayan = useRef(mode.swalayan);
+  swalayan.current = mode.swalayan;
+  const cartRef = useRef<CartLine[]>([]);
+  cartRef.current = cart;
+  const unpairRef = useRef(onUnpair);
+  unpairRef.current = onUnpair;
+  const offlineAktif = mode.swalayan && offline;
 
-  const loadCatalog = useCallback(async () => {
-    try { setProds(await kfetch<Prod[]>('/kiosk/catalog', pair.token)); }
-    catch (e) { if ((e as Error & { status?: number }).status === 401) onUnpair(); else setErr((e as Error).message); }
-  }, [pair.token, onUnpair]);
+  /** `diam`: pembaruan berkala, kegagalannya tidak ditampilkan sebagai pesan error. */
+  const loadCatalog = useCallback(async (diam = false) => {
+    try {
+      const p = await kfetch<Prod[]>('/kiosk/catalog', pair.token);
+      dimuatRef.current = true; setProds(p); setDimuat(true); setOffline(false); setKatalogAt(null);
+      if (swalayan.current) simpanKatalog(p);
+      // jumlah di keranjang dipotong kalau stok turun
+      const r = potongKeranjang(cartRef.current, p);
+      if (r.cart !== cartRef.current) { cartRef.current = r.cart; setCart(r.cart); }
+      if (r.pesan) setInfo(r.pesan);
+    } catch (e) {
+      const status = (e as Error & { status?: number }).status;
+      if (status === 401) { unpairRef.current(); return; }
+      if (dianggapOffline(status)) {
+        setOffline(true);
+        if (swalayan.current) {
+          // pakai katalog terakhir kalau belum ada data di layar
+          if (!dimuatRef.current) { const k = bacaKatalog<Prod>(); if (k) { dimuatRef.current = true; setProds(k.prods); setKatalogAt(k.at); setDimuat(true); } }
+          return;
+        }
+      }
+      if (!diam) setErr((e as Error).message);
+    }
+  }, [pair.token]);
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
+
+  // Katalog diperbarui berkala (semua cabang): 60 dtk keranjang kosong, 15 dtk ada isi; 10 dtk saat offline swalayan.
+  const adaIsi = cart.length > 0;
+  useEffect(() => {
+    if (order) return;
+    const t = setInterval(() => { void loadCatalog(true); }, jedaKatalog(adaIsi, offlineAktif));
+    return () => clearInterval(t);
+  }, [order, adaIsi, offlineAktif, loadCatalog]);
+  useEffect(() => {
+    const balik = () => { void loadCatalog(true); };
+    window.addEventListener('online', balik);
+    return () => window.removeEventListener('online', balik);
+  }, [loadCatalog]);
+
+  // Sinyal hidup (semua cabang): Perangkat Kiosk tetap melihat kiosk yang diam sebagai Online.
+  useEffect(() => {
+    const kirim = () => { kfetch<{ ok: boolean }>('/kiosk/ping', pair.token, { method: 'POST' }).catch((e: Error & { status?: number }) => { if (e.status === 401) unpairRef.current(); }); };
+    kirim();
+    const t = setInterval(kirim, PING_MS);
+    return () => clearInterval(t);
+  }, [pair.token]);
+
+  // Service worker /kiosk: hanya swalayan.
+  useEffect(() => { if (mode.swalayan) pasangSwKiosk(); }, [mode.swalayan]);
+
+  // Pesan stok berubah hilang sendiri.
+  useEffect(() => { if (!info) return; const t = setTimeout(() => setInfo(''), 8000); return () => clearTimeout(t); }, [info]);
 
   // Kunci layar: hanya kiosk swalayan. Muat ulang harian hanya saat keranjang kosong dan tidak ada pesanan aktif.
   const sepi = useRef(true);
@@ -104,7 +173,7 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
     return kunciKiosk({ bolehMuatUlang: () => sepi.current });
   }, [mode.swalayan]);
 
-  const reset = useCallback(() => { setCart([]); setOrder(null); setErr(''); setQ(''); setCat('Semua'); clientKey.current = crypto.randomUUID(); void loadCatalog(); }, [loadCatalog]);
+  const reset = useCallback(() => { setCart([]); cartRef.current = []; setOrder(null); setErr(''); setInfo(''); setQ(''); setCat('Semua'); clientKey.current = crypto.randomUUID(); void loadCatalog(); }, [loadCatalog]);
 
   // Kembali ke awal bila tidak disentuh (tidak saat menunggu bayar).
   useEffect(() => {
@@ -140,11 +209,30 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
   const bump = (i: number, d: number) => { touch(); setCart((c) => c.flatMap((l, k) => (k !== i ? [l] : l.qty + d <= 0 ? [] : [{ ...l, qty: Math.min(l.qty + d, l.unit.available) }]))); };
 
   const pay = async () => {
+    if (offlineAktif) return;
     setBusy(true); setErr('');
     try { setOrder(await kfetch<Order>('/kiosk/orders', pair.token, { method: 'POST', json: { clientKey: clientKey.current, lines: cart.map((l) => ({ productId: l.productId, unitName: l.unit.unitName, qty: l.qty })) } })); }
-    catch (e) { setErr((e as Error).message); void loadCatalog(); }
+    catch (e) {
+      if (dianggapOffline((e as Error & { status?: number }).status)) setOffline(true);
+      if (!(swalayan.current && dianggapOffline((e as Error & { status?: number }).status))) setErr((e as Error).message);
+      void loadCatalog(true);
+    }
     finally { setBusy(false); }
   };
+
+  // Swalayan, offline, dan belum pernah ada katalog: layar offline yang mencoba lagi sendiri.
+  if (offlineAktif && !dimuat) {
+    return (
+      <div className="kiosk kpairw" data-swalayan="ya">
+        <div className="kpair koffline" role="status">
+          <img src="/logo-2m.png" width={72} height={72} style={{ borderRadius: 14 }} alt="Logo 2M Sembako" />
+          <h1>Kiosk sedang offline</h1>
+          <p>Internet atau server belum tersambung. Layar mencoba lagi otomatis setiap 10 detik.</p>
+          <button className="kbtn" onClick={() => { void loadCatalog(true); }}>Coba sekarang</button>
+        </div>
+      </div>
+    );
+  }
 
   if (order) {
     const done = order.status === 'SELESAI' || order.status === 'DIBAYAR';
@@ -172,8 +260,9 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
   const qtyOf = (id: string) => cart.filter((l) => l.productId === id).reduce((s, l) => s + l.qty, 0);
   const n = cart.reduce((a, l) => a + l.qty, 0);
   return (
-    <div className="k2" data-swalayan={mode.swalayan ? 'ya' : 'tidak'} onPointerDown={touch}>
+    <div className="k2" data-swalayan={mode.swalayan ? 'ya' : 'tidak'} data-offline={offlineAktif ? 'ya' : undefined} onPointerDown={touch}>
       <div className="k2l">
+        {offlineAktif && <div className="kofl" role="status"><b>Offline</b><span>Katalog {katalogAt ? `terakhir ${new Date(katalogAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}` : 'terakhir'}. Pembayaran dikunci sampai internet tersambung lagi.</span></div>}
         <header className="k2h">
           <img src="/logo-2m.png" width={56} height={56} style={{ borderRadius: 10 }} alt="Logo 2M Sembako" />
           <div style={{ minWidth: 0 }}><h1>Belanja sendiri, bayar QRIS</h1><p>2M Sembako {(mode.branchName || pair.branchName).replace('2M Sembako - ', '')} · ambil barang di meja pengambilan</p></div>
@@ -184,7 +273,7 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
         <section className="k2g">
           {shown.map((p, ix) => { const u = p.units[0]!; const k = qtyOf(p.id); const off = u.available <= 0; return (
             <article key={p.id} className={`k2p ${off ? 'off' : ''}`}>
-              <div className="k2i" style={{ background: PAST[ix % 5], overflow: 'hidden' }}>{p.img ? <img src={p.img} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : p.name.replace(/^\(.*?\)\s*/, '').charAt(0).toUpperCase()}{k > 0 && <span className="k2n">{k}</span>}</div>
+              <div className="k2i" style={{ background: PAST[ix % 5], overflow: 'hidden' }}>{p.img ? <img src={p.img} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : p.name.replace(/^\(.*?\)\s*/, '').charAt(0).toUpperCase()}{k > 0 && <span className="k2n">{k}</span>}</div>
               <b>{p.name}</b>
               {p.units.length > 1
                 ? <div className="row" style={{ gap: 5 }}>{p.units.map((x) => <button key={x.unitName} className="uchip" onClick={() => add(p, x)}>+ {x.unitName}</button>)}</div>
@@ -207,9 +296,11 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
             </div>
           ))}
         </div>
+        {info && <div className="warnbox" role="status">{info}</div>}
         {err && <div className="warnbox" role="alert">{err}</div>}
+        {offlineAktif && cart.length > 0 && <div className="warnbox" role="status">Kiosk sedang offline. Tombol bayar aktif lagi otomatis setelah internet tersambung.</div>}
         <div className="k2tot"><span>Total ({n} barang)</span><b>{rp(Math.ceil(total / 100) * 100)}</b></div>
-        <button className="kbtn big" disabled={cart.length === 0 || busy} onClick={pay}>{busy ? 'Memproses…' : 'Bayar dengan QRIS'}</button>
+        <button className="kbtn big" disabled={cart.length === 0 || busy || offlineAktif} onClick={pay}>{busy ? 'Memproses…' : offlineAktif ? 'Bayar dikunci (offline)' : 'Bayar dengan QRIS'}</button>
       </aside>
     </div>
   );
