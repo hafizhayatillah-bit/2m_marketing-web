@@ -39,7 +39,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 10 | Matikan toko online bawaan POS | 04 | Sonnet 5.5 | high | ✅ |
 | 11 | Website membaca produk dari POS | 03, 10 | Opus 5.5 | high | ✅ |
 | 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | high | ✅ |
-| 13 | Peralihan Jatibening Baru (runbook + hari H) | 12 | Sonnet 5.5 | medium | ⬜ |
+| 13 | Peralihan Jatibening Baru (runbook + hari H) | 12 | Sonnet 5.5 | medium | 🟨 |
 | 14 | Pensiunkan kiosk-web, admin-pos-web, kode FastAPI kasir | 13 | Opus 5.5 | medium | ⬜ |
 | 15 | Revisi dokumen blueprint & README | 14 | Sonnet 5.5 | medium | ⬜ |
 
@@ -811,6 +811,18 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 2. **[USER]** Jalankan runbook. Claude membantu di sesi ini kalau ada masalah.
 
 **Selesai jika:** Jatibening Baru jualan seharian penuh di 2m-sembako-pos tanpa kembali ke kiosk lama.
+
+**Catatan**
+- **Runbook ditulis 5 Des 2026 (🟨).** Branch `wp-13-runbook-jatibening`. File: `docs/runbook-peralihan-jatibening-baru.md` (persiapan + go/no-go, H-3, H-1, Hari H, rencana mundur, H+1 s/d H+7, tabel masalah). Langkah 2 ([USER], menjalankan runbook di toko) **belum dikerjakan**; WP ini ✅ setelah Jatibening Baru jualan seharian penuh tanpa kembali ke kiosk lama. Tidak ada perubahan di `pos/`.
+- **Keputusan di runbook:**
+  - **Bersihkan data uji WP-12 dulu** (Maintenance) sebelum impor produk asli, karena produk UJI ikut tampil di `2msembako.id/product`.
+  - **Opname → stok awal lewat impor stok** (Stok Cabang › Data Barang › Import Excel, hanya Superadmin dengan izin aksi penyesuaian stok); impor produk butuh sub kategori yang sudah ada.
+  - **H-1 pakai profil Chrome terpisah** `C:\kiosk-chrome-uji`. Hari H memakai profil autostart `C:\kiosk-chrome`. Kode pairing dibuat saat dipasang, bukan di H-3.
+  - **Batas keputusan mundur: 45 menit sebelum buka.** Mundur = pasang lagi `kiosk-web/setup/install-autostart.ps1` dengan alamat kiosk lama yang **dicatat dari shortcut "2M Kiosk" sebelum diganti** (Persiapan langkah 3). Karena itu `kiosk-web/` jangan dihapus sebelum WP-14.
+  - Kiosk lama dan baru memakai nama shortcut dan profil yang sama (`2M Kiosk`, `C:\kiosk-chrome`); pairing tidak bentrok karena alamat berbeda.
+- **Yang perlu user siapkan sebelum H-3:** keyboard USB atau remote desktop di PC toko; kartu Render diperbarui (banner "Payment failed" masih ada waktu WP-03); daftar produk + harga Jatibening Baru dalam Excel; jadwal opname hari H; nama karyawan dan peran untuk akun.
+- **Untuk WP-14:** tunggu minimal 1 minggu stabil. Centang item Maintenance yang sudah terjadi selama runbook (QRIS, panel PIN, PC toko, jam ramai).
+- Belum diuji di perangkat nyata: seluruh isi runbook (skrip dan alur kiosk sudah dites di WP-05–09 dan WP-12, tapi belum di PC toko).
 
 ---
 
