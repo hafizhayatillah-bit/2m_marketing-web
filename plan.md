@@ -821,7 +821,7 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
   - **Batas keputusan mundur: 45 menit sebelum buka.** Mundur = hentikan kiosk baru (file `STOP`, copot autostart, matikan sakelar), toko tetap jualan lewat kasir. **Kiosk lama tidak jadi rencana mundur**: di Jatibening Baru ia hanya sampai uji, belum pernah dipakai jualan (konfirmasi user 5 Des).
   - Kiosk lama dan baru memakai nama shortcut dan profil yang sama (`2M Kiosk`, `C:\kiosk-chrome`); sisa uji kiosk lama di PC ditutup sebelum autostart baru dipasang.
 - **Yang perlu user siapkan sebelum H-3:** keyboard USB atau remote desktop di PC toko; kartu Render diperbarui (banner "Payment failed" masih ada waktu WP-03); daftar produk + harga Jatibening Baru dalam Excel; jadwal opname hari H; nama karyawan dan peran untuk akun.
-- **Untuk WP-14:** **tidak perlu menunggu hari H.** Kiosk lama di Jatibening Baru belum pernah dipakai jualan (konfirmasi user 5 Des), jadi `kiosk-web/` aman dihapus kapan saja dan bukan rencana mundur.
+- **Untuk WP-14:** **tidak perlu menunggu hari H.** Kiosk lama di Jatibening Baru belum pernah dipakai jualan (konfirmasi user 5 Des), jadi `kiosk-web/` aman dihapus kapan saja dan bukan rencana mundur. **Konfirmasi user 5 Des: tidak ada cabang yang pernah memakai kiosk lama di produksi**, jadi WP-14 tidak perlu cek pemakaian di cabang mana pun.
 - Belum diuji di perangkat nyata: seluruh isi runbook (skrip dan alur kiosk sudah dites di WP-05–09 dan WP-12, tapi belum di PC toko).
 
 ---
