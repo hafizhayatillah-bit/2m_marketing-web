@@ -2,6 +2,7 @@
 # Uji lokal WP-03 (plan.md langkah 12-13). Semua data dan password di sini hanya untuk uji, bukan produksi.
 #   wp03-db     : Postgres 17 tiruan Supabase (role "supa" non-superuser = "postgres" di Supabase), port 55433
 #   wp03-app    : image 2m-all (Caddy + FastAPI + NestJS), port 18080  (= 2msembako.id)
+#                 dijalankan tanpa CAP_SETPCAP, sama seperti container di Render
 #   wp03-posweb : static site POS tiruan, port 13000 (/api/* -> wp03-app /pos-api/*)
 #   wp03-api    : alias "api" untuk web POS versi lama (next start, image pos-web:latest), port 13001, pembanding tampilan
 # Jalankan dari root repo:  bash docker/uji-lokal.sh      Bersihkan:  bash docker/uji-lokal.sh hapus
@@ -41,7 +42,7 @@ sed -e 's/GANTI_PASSWORD_WEB_APP/UjiWebApp123/' -e 's/GANTI_PASSWORD_POS_APP/Uji
   | docker exec -i -e PGPASSWORD=supa wp03-db psql -q -h localhost -U supa -d app -v ON_ERROR_STOP=1
 
 echo "== 5. Container 2m-all (web_app + pos_app)"
-docker run -d --name wp03-app --network $NET -p 18080:10000 \
+docker run -d --name wp03-app --cap-drop SETPCAP --network $NET -p 18080:10000 \
   -e DATABASE_URL=postgresql://web_app:UjiWebApp123@wp03-db:5432/app -e DB_SSLMODE=disable \
   -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD=UjiAdmin12345 -e PAYMENT_PROVIDER=manual \
   -e "POS_DATABASE_URL=postgresql://pos_app:UjiPosApp123@wp03-db:5432/app?schema=pos&connection_limit=4" \
