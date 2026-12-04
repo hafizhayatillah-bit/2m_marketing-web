@@ -16,6 +16,7 @@ Setiap perubahan kita di `pos/` dicatat singkat di bagian "Perubahan kita" di ba
   - Skrip `db:push` diganti `db:migrate` (migrate dev) dan `db:deploy` (migrate deploy), di root dan `apps/api`. `pg` dinaikkan ke `^8.23.0` (butuh `onConnect`).
   - `docker-compose.yml` dan `.env.example`: `DATABASE_URL` memakai `?schema=pos`. README: bagian "Database (Supabase, schema `pos`)".
   - Saat menyamakan dengan versi manager: perubahan `schema.prisma` dari manager harus dibuatkan migrasi baru di sini (`npm run db:migrate -- --name <nama>`). Jangan pakai `db push`.
+- WP-03: `apps/web/Dockerfile`: default `ARG API_INTERNAL_URL` dari `http://api:4000` menjadi `http://2m-pos-api:4000` (nama service di Render; docker-compose tetap menimpanya lewat build args). Deploy lewat `render.yaml` root dengan `dockerContext: ./pos`.
 
 ## Rujukan: `render.yaml` POS lama (untuk WP-03)
 - Database `2m-sembako-db` (free, singapore) -> **tidak dipakai**, kita pakai Supabase.

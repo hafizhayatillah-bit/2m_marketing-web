@@ -27,7 +27,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 |---|---|---|---|---|---|
 | 01 | Impor 2m-sembako-pos ke `pos/` + build & tes lokal | – | Sonnet 5.5 | medium | ✅ |
 | 02 | Database: schema `pos` di Supabase + migrasi Prisma | 01 | Opus 5.5 | high | ✅ |
-| 03 | Render: tambah service POS di `render.yaml` + deploy | 02 | Sonnet 5.5 | high | ⬜ |
+| 03 | Render: tambah service POS di `render.yaml` + deploy | 02 | Sonnet 5.5 | high | 🟨 |
 | 04 | Sakelar swalayan per cabang + `GET /kiosk/config` (#0) | 01 | Opus 5.5 | medium | ⬜ |
 | 05 | Kunci layar (#1) + paket setup PC toko (#5) | 04 | Sonnet 5.5 | high | ⬜ |
 | 06 | Kiosk offline (#2) + sinyal hidup & katalog berkala (#9) | 04 | Opus 5.5 | high | ⬜ |
@@ -171,6 +171,21 @@ WP-04 sampai WP-10 mengubah file yang sama (`pos/apps/web/src/app/kiosk/page.tsx
 
 **Catatan**
 - Kalau mau domain sendiri (mis. `pos.<domain>`), atur di Render → Custom Domains; tidak wajib untuk WP ini.
+- **Sisi repo selesai 4 Des 2026; deploy (langkah 5–6) belum, menunggu [USER]** → status 🟨. Ubah ke ✅ setelah deploy lolos dan URL dicatat di bawah.
+- **Yang dikerjakan:**
+  - `render.yaml`: `2m-sembako-api` hanya ditambah `buildFilter.ignoredPaths` (`pos/**`, `docs/**`, `plan.md`). Ditambah `2m-pos-api` dan `2m-pos-web` (docker, starter, singapore, `dockerContext: ./pos`, `buildFilter.paths` masing-masing). Tanpa blok `databases:`. Sintaks YAML sudah dicek.
+  - `PORT=4000` dikunci di API, dan `API_INTERNAL_URL=http://2m-pos-api:4000` ditulis literal di web. Jadi tidak perlu `fromService`, dan alamat jaringan privat pasti.
+  - `docs/deploy-pos-render.md`: langkah **[USER]** cara Blueprint dan cara manual, tabel env, urutan deploy, verifikasi, tabel galat.
+- **Perubahan di `pos/`:** default `ARG API_INTERNAL_URL` di `pos/apps/web/Dockerfile` jadi `http://2m-pos-api:4000` (sebelumnya `http://api:4000`; docker-compose tetap menimpanya). Alasannya: rewrite Next.js dipanggang saat build, dan saya tidak bisa memastikan Render meneruskan env service sebagai build arg. Dengan default ini hasilnya benar dalam kedua kasus.
+- **Verifikasi lokal:**
+  - `docker build` API dan web lolos dengan `dockerContext` `pos/`.
+  - Image API dijalankan terhadap Postgres kosong dengan `DATABASE_URL` berisi `?schema=pos&connection_limit=4`. CMD baru berjalan: migrasi awal terpasang, seed membuat 9 cabang, `/api/health` 200, `public` tetap 0 tabel. Ini menutup "belum diuji" dari WP-02 (sisanya hanya Supabase sungguhan).
+  - Image web (dibangun **tanpa** build arg) memakai jaringan docker dengan alias `2m-pos-api`: `/login` 200, `/api/health` lewat web 200, login lewat web 200. Jadi rantai web → API sama seperti di Render.
+  - `npm test` di `pos/`: 63 lolos.
+- **Biaya:** 2 service starter, perkiraan **sekitar US$14/bulan** tambahan (US$7 per service; cek harga Render terbaru). User yang memutuskan plan; ubah `plan:` di `render.yaml` kalau mau lain.
+- **Yang belum / perlu user:** langkah 4–6 di `docs/deploy-pos-render.md` (sync Blueprint atau buat service manual, isi env rahasia, deploy, login dan ganti password). Setelah itu catat URL di sini: `2m-pos-api`: _(isi)_, `2m-pos-web`: _(isi)_.
+- **Untuk dicatat:** region `2m-sembako-api` tidak ditulis di `render.yaml`, jadi mengikuti yang sudah ada di Render. Tidak masalah; jaringan privat hanya perlu `2m-pos-api` dan `2m-pos-web` sama-sama di Singapore. Cek juga lokasi project Supabase: kalau jauh dari Singapore, latensi database akan terasa.
+- **Saran WP-04:** tidak bergantung pada deploy ini (bisa dikerjakan lokal). WP-12 baru butuh POS hidup di Render.
 
 ---
 

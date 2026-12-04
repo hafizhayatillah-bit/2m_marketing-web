@@ -6,7 +6,9 @@ COPY apps/web/package.json apps/web/package.json
 RUN npm install --workspace apps/web --include-workspace-root=false --no-audit --no-fund
 
 FROM deps AS build
-ARG API_INTERNAL_URL=http://api:4000
+# Alamat API ikut dipanggang saat build (rewrites Next.js). Bawaan = nama service di Render
+# (jaringan privat, PORT API=4000); docker-compose menimpanya lewat build args.
+ARG API_INTERNAL_URL=http://2m-pos-api:4000
 ENV API_INTERNAL_URL=$API_INTERNAL_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY apps/web apps/web
