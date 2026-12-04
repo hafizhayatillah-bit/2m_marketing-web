@@ -48,7 +48,8 @@ COPY --chown=web:web app /srv/web/app
 COPY --chown=web:web assets /srv/web/assets
 COPY --chown=web:web partials /srv/web/partials
 COPY --chown=web:web migrations /srv/web/migrations
-# Kiosk dan admin toko lama: masih disajikan FastAPI sampai WP-14.
+# Kiosk dan admin toko lama: TIDAK disajikan lagi sejak WP-14 (dinonaktifkan di app/main.py).
+# Salinan dist dibiarkan (keputusan user 5 Des); boleh dikeluarkan nanti bersama penghapusan foldernya.
 COPY --chown=web:web kiosk-web/dist /srv/web/kiosk-web/dist
 COPY --chown=web:web admin-pos-web/dist /srv/web/admin-pos-web/dist
 
