@@ -134,7 +134,7 @@ WP-04 sampai WP-10 mengubah file yang sama (`pos/apps/web/src/app/kiosk/page.tsx
   - `npm test` 63 lolos (4 tes baru). `npm run build` lolos.
 - Perintah `prisma migrate dev`/`deploy` dijalankan user di terminal, karena pengaman Blast Radius di sesi ini menahan perintah `prisma migrate` dari Claude.
 - Belum diuji: image Docker API yang menjalankan CMD baru, dan koneksi ke Supabase sungguhan. Keduanya masuk WP-03.
-- **[USER] belum dikerjakan:** `create schema if not exists pos;` di Supabase SQL Editor. Cukup sebelum deploy WP-03. Jangan tambahkan `pos` ke Exposed schemas.
+- **[USER] selesai 4 Des 2026:** `create schema if not exists pos;` sudah dijalankan di Supabase SQL Editor ("Success. No rows returned"). Jangan tambahkan `pos` ke Exposed schemas.
 - Saran WP-03: `DATABASE_URL` Render = URL Session Pooler + `?schema=pos&connection_limit=4&sslmode=require`. Uji `docker build` API. Kalau volume Docker lokal lama dibuat dengan `db push`, jalankan `docker compose down -v` dulu.
 
 ---
