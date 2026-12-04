@@ -1,0 +1,14 @@
+node_modules
+dist
+.next
+out
+coverage
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+
+# Prisma client hasil generate
+apps/api/src/generated/

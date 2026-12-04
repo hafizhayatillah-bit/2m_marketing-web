@@ -66,6 +66,24 @@
         "cd kiosk-web&& npx vite --port 5172 --strictPort"
       ],
       "port": 5172
+    },
+    {
+      "name": "pos-api",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd pos&& npm run dev:api"
+      ],
+      "port": 4000
+    },
+    {
+      "name": "pos-web",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd pos&& npm run dev:web"
+      ],
+      "port": 3000
     }
   ]
 }

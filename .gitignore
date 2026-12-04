@@ -16,3 +16,11 @@ node_modules/
 .env.*
 !.env.example
 .claude/settings.local.json
+
+# Salinan rujukan lokal & artefak build POS
+/2m-sembako-pos/
+/web2m-kiosk/
+pos/**/node_modules/
+pos/**/.next/
+pos/**/dist/
+*.tsbuildinfo
