@@ -831,6 +831,12 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 
 **Tujuan:** repo bersih dari sistem kasir lama, dan website FastAPI hanya mengurus website.
 
+**Keputusan user 5 Des 2026 (menimpa langkah di bawah): WP-14 = NONAKTIFKAN, bukan hapus.**
+- **Jangan hapus file.** `kiosk-web/`, `admin-pos-web/`, kode FastAPI kasir (`kiosk.py`, `admin_pos.py`, `app/services/kiosk_orders.py`, `stock.py`, `app/payments/`, model, `seed_kiosk.py`) **tetap di repo** sebagai referensi dan sumber logic. **Jangan drop tabel** (tidak ada migrasi Alembic penghapus) dan **jangan hapus env** `KIOSK_*` / `PAYMENT_PROVIDER` / `ADMIN_SESSION_SECRET`. Langkah 1, 3, 4 (hapus env), dan hapus file di langkah 2 **tidak dikerjakan**; itu jadi pekerjaan nanti setelah POS terbukti stabil.
+- **Yang dikerjakan:** matikan penyajian `/kiosk` dan `/admin-pos` serta router `kiosk` (dan `admin_pos` bila perlu) di `app/main.py`, cek tidak ada yang rusak (`grep` pemakaian, `pytest`, website lokal normal). `Dockerfile` boleh tetap menyalin `kiosk-web/dist` dan `admin-pos-web/dist` (biarkan; keluarkan hanya kalau user minta).
+- **[USER] sudah selesai 5 Des:** dua static site lama di Render sudah di-**Suspend** (bukan Delete), dibuat manual dan tidak ada di `render.yaml`: `https://twom-kiosk.onrender.com` (isi `kiosk-web`) dan `https://twom-marketing-web-1-1c8k.onrender.com` (judul "2M Admin Toko", isi `admin-pos-web`; namanya menyesatkan, bukan website marketing). Bisa dinyalakan lagi dengan Resume.
+- Tidak ada cabang yang pernah memakai kiosk lama di produksi (konfirmasi user 5 Des).
+
 **Langkah**
 1. Hapus folder `kiosk-web/` dan `admin-pos-web/`.
 2. FastAPI: hapus `app/routers/kiosk.py`, `app/routers/admin_pos.py`, `app/services/kiosk_orders.py`, `app/services/stock.py`, `app/payments/`, model `kiosk.py` dan `expense.py`, `app/admin_session.py` (kalau hanya dipakai admin POS), `scripts/seed_kiosk.py`, serta penyajian `/kiosk` dan `/admin-pos` di `app/main.py`. Sebelum menghapus, cari setiap pemakaian (`grep`) supaya tidak ada yang tertinggal atau rusak.
