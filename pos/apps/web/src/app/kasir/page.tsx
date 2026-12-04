@@ -4,7 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IconBtn, Modal, Btn } from '@/components/ui';
-import { IconClock, IconLogout, IconMinus, IconMonitor, IconPause, IconPlus, IconPrint, IconScan, IconTrash } from '@/components/icons';
+import { IconClock, IconKey, IconLogout, IconMinus, IconMonitor, IconPause, IconPlus, IconPrint, IconScan, IconTrash } from '@/components/icons';
 import type { Role } from '@/lib/api';
 import { api, ApiError } from '@/lib/api';
 import { ProdImg } from '@/components/prod-img';
@@ -107,6 +107,9 @@ function KasirShell() {
   // ---- Global Settings yang berlaku di kasir ----
   const [cfg, setCfg] = useState<Record<string, unknown>>({});
   useEffect(() => { api<typeof qmode>('/sales/qris/mode').then(setQmode).catch(() => undefined); }, []);
+  // PIN Saya untuk Kasir yang diberi izin Konfirmasi bayar kiosk (WP-08).
+  const [pinKasir, setPinKasir] = useState(false);
+  useEffect(() => { if (me.role === 'KASIR') api<{ canSetPin?: boolean }>('/auth/pin').then((r) => setPinKasir(r.canSetPin === true)).catch(() => undefined); }, [me.role]);
   useEffect(() => { api<{ key: string; value: unknown }[]>('/settings').then((r) => setCfg(Object.fromEntries(r.map((x) => [x.key, x.value])))).catch(() => undefined); }, []);
   const fixedPrice = cfg.price_input_disabled === true;
   const discMode = String(cfg.discount_controls_mode ?? 'force_disabled');
@@ -417,7 +420,7 @@ function KasirShell() {
     return (
       <div className="kasir">
         <Modal title="Buka shift" width={620}
-          footer={<>{me.role !== 'KASIR' ? <Link className="btn" href="/dashboard" style={{ marginRight: 'auto', textDecoration: 'none' }}>Ke back office</Link> : <button className="btn" style={{ marginRight: 'auto' }} onClick={logout}>Keluar</button>}<button className="btn btn-blue" onClick={openShift}>Buka shift</button></>}>
+          footer={<>{me.role !== 'KASIR' ? <Link className="btn" href="/dashboard" style={{ marginRight: 'auto', textDecoration: 'none' }}>Ke back office</Link> : <button className="btn" style={{ marginRight: 'auto' }} onClick={logout}>Keluar</button>}{pinKasir && <Link className="btn" href="/pin" style={{ textDecoration: 'none' }}>PIN Saya</Link>}<button className="btn btn-blue" onClick={openShift}>Buka shift</button></>}>
           <p className="muted" style={{ margin: 0 }}>{branch?.name.replace('2M Sembako - ', '')} · Terminal {terminal} · {me.name}. Hitung uang di laci per pecahan sebelum mulai jualan.</p>
           {lastLeft != null && lastLeft > 0 && <div className="preview-box"><div className="row"><span>Serah terima dari shift sebelumnya</span><b>{rp(lastLeft)}</b></div><span className="hint">Kalau hitunganmu beda, selisih serah terima tercatat.</span></div>}
           <div className="grid2">
@@ -444,6 +447,7 @@ function KasirShell() {
         {queue > 0 && <button className="shiftchip off" onClick={() => void syncNow()} title="Sinkron sekarang">{queue} antrean · sinkron</button>}
         <button className={`online ${offline ? 'off' : ''}`} onClick={() => setForceOffline((v) => !v)} title="Klik untuk pindah mode Online / Offline"><i />{offline ? `Offline · ${queue} antrean` : 'Online'}</button>
         <Link className="iconbtn" href="/layar-pelanggan" target="_blank" aria-label="Buka tampilan pelanggan" title="Tampilan pelanggan"><IconMonitor /></Link>
+        {pinKasir && <Link className="iconbtn" href="/pin" aria-label="PIN Saya" title="PIN Saya (panel staf kiosk)"><IconKey /></Link>}
         {me.role === 'KASIR'
           ? <button className="iconbtn" onClick={logout} aria-label="Keluar" title="Keluar"><IconLogout /></button>
           : <Link className="btn" href="/dashboard" style={{ height: 34, textDecoration: 'none' }}>Ke back office</Link>}

@@ -6,9 +6,12 @@ import { rp } from '@/lib/fmt';
 import { kunciKiosk } from '@/lib/kiosk-kunci';
 import { clearKioskConfig, KioskModeProvider, saveKioskConfig, toKioskMode, useKioskMode } from '@/lib/kiosk-mode';
 import { KioskStruk } from '@/components/kiosk-struk';
-import { perluCetak, strukData, strukKey, type StrukItem } from '@/lib/kiosk-struk-rules';
+import { perluCetak, strukData, strukKey, type StrukItem, type StrukOrder } from '@/lib/kiosk-struk-rules';
 import { bacaKatalog, hapusKatalog, pasangSwKiosk, simpanKatalog } from '@/lib/kiosk-offline';
 import { dianggapOffline, jedaKatalog, PING_MS, potongKeranjang } from '@/lib/kiosk-offline-rules';
+import { kfetch } from '@/lib/kiosk-api';
+import { PinPad, StaffPanel, useTombolStaf, type StaffOrder, type StaffSesi } from '@/components/kiosk-staff';
+import { ketuk, TAP_GEAR, TAP_GEAR_MS } from '@/lib/kiosk-staff-rules';
 
 interface Unit { unitName: string; conversion: number; price: number; available: number }
 interface Prod { id: string; code: string; name: string; img?: string | null; category: string; units: Unit[] }
@@ -18,27 +21,6 @@ interface Pairing { token: string; deviceName: string; branchName: string; swala
 
 const KEY = 'kiosk-pairing';
 const IDLE_MS = 90_000;
-
-async function kfetch<T>(path: string, token: string | null, init: { method?: string; json?: unknown } = {}): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`/api${path}`, {
-      method: init.method ?? 'GET',
-      headers: { ...(init.json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { 'x-kiosk-token': token } : {}) },
-      body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
-      cache: 'no-store',
-    });
-  } catch {
-    // jaringan putus: status 0 supaya bisa dibedakan dari penolakan server
-    const e = new Error('Tidak ada koneksi internet. Coba lagi.') as Error & { status: number }; e.status = 0; throw e;
-  }
-  if (!res.ok) {
-    let m = 'Terjadi kesalahan. Coba lagi.';
-    try { const b = await res.json(); m = Array.isArray(b.message) ? b.message[0] : b.message ?? m; } catch { /* bukan JSON */ }
-    const e = new Error(m) as Error & { status: number }; e.status = res.status; throw e;
-  }
-  return (await res.json()) as T;
-}
 
 export default function KioskPage() {
   const [pair, setPair] = useState<Pairing | null>(null);
@@ -99,7 +81,6 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
   const [busy, setBusy] = useState(false);
   const clientKey = useRef(crypto.randomUUID());
   const lastTouch = useRef(Date.now());
-  const taps = useRef(0);
   // Offline (WP-06): hanya berpengaruh ke tampilan saat swalayan; cabang lain tetap seperti sebelumnya.
   const [offline, setOffline] = useState(false);
   const [dimuat, setDimuat] = useState(false);
@@ -169,7 +150,10 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
 
   // Kunci layar: hanya kiosk swalayan. Muat ulang harian hanya saat keranjang kosong dan tidak ada pesanan aktif.
   const sepi = useRef(true);
-  useEffect(() => { sepi.current = cart.length === 0 && !order; }, [cart.length, order]);
+  // Panel staf / keypad PIN terbuka = kiosk sedang dipakai petugas, jangan dimuat ulang (WP-08).
+  const [pad, setPad] = useState<'staf' | 'lepas' | null>(null);
+  const [sesi, setSesi] = useState<StaffSesi | null>(null);
+  useEffect(() => { sepi.current = cart.length === 0 && !order && !pad && !sesi; }, [cart.length, order, pad, sesi]);
   useEffect(() => {
     if (!mode.swalayan) return;
     return kunciKiosk({ bolehMuatUlang: () => sepi.current });
@@ -212,6 +196,45 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
   }, [struk]);
   const strukEl = struk && <KioskStruk d={strukData(struk)} mm={mode.paperMm} cabang={mode.branchName || pair.branchName} alamat={mode.branchAddress} telp={mode.branchPhone} onSiap={cetakSekarang} />;
   useEffect(() => { if (!order) setStruk(null); }, [order]);
+
+  // Cetak ulang struk dari panel staf (WP-08): tanpa cek sessionStorage, bisa di layar mana pun.
+  const [ulang, setUlang] = useState<StaffOrder | null>(null);
+  const dicetakUlang = useRef(false);
+  const cetakUlangSekarang = useCallback(() => {
+    if (dicetakUlang.current) return;
+    dicetakUlang.current = true;
+    setTimeout(() => { window.print(); setUlang(null); }, 200);
+  }, []);
+  const ulangEl = ulang && !struk && <KioskStruk key={ulang.id} d={strukData(ulang)} mm={mode.paperMm} cabang={mode.branchName || pair.branchName} alamat={mode.branchAddress} telp={mode.branchPhone} onSiap={cetakUlangSekarang} />;
+
+  // Panel staf (WP-08): hanya kiosk swalayan. Lepas pairing pakai PIN: semua cabang.
+  const sesiRef = useRef<StaffSesi | null>(null);
+  sesiRef.current = sesi;
+  const orderRef = useRef<Order | null>(null);
+  orderRef.current = order;
+  const gear = useRef<number[]>([]);
+  const bukaStaf = useCallback(() => { if (!sesiRef.current) setPad('staf'); }, []);
+  const tombolStaf = useTombolStaf(bukaStaf, mode.swalayan);
+  const keluarStaf = useCallback((pesan?: string) => {
+    const s = sesiRef.current;
+    if (s) kfetch('/kiosk/staff/logout', pair.token, { method: 'POST', staff: s.token }).catch(() => undefined);
+    setSesi(null);
+    if (pesan) setInfo(pesan);
+  }, [pair.token]);
+  useEffect(() => { if (!mode.swalayan) { setSesi(null); setPad((p) => (p === 'staf' ? null : p)); } }, [mode.swalayan]);
+  // Pesanan yang sedang tampil di kiosk ini ditandai lunas → langsung layar sukses (dan cetak struk otomatis).
+  const lunasKiosk = useCallback((o: StrukOrder) => {
+    const cur = orderRef.current;
+    if (cur && cur.number === o.number) { setOrder({ ...cur, ...(o as Partial<Order>) }); keluarStaf(); }
+  }, [keluarStaf]);
+  const stafEl = (<>
+    {pad === 'staf' && <PinPad judul="PIN staf" ket="Masukkan PIN pribadimu untuk membuka panel konfirmasi pembayaran." tutup={() => setPad(null)}
+      kirim={async (pin) => { const s = await kfetch<StaffSesi>('/kiosk/staff/login', pair.token, { method: 'POST', json: { pin } }); setPad(null); setSesi(s); }} />}
+    {pad === 'lepas' && <PinPad judul="Lepas pairing" ket="Masukkan PIN Kepala Cabang atau Superadmin. Setelah dilepas, perangkat ini perlu kode pairing baru dari Perangkat Kiosk." tutup={() => setPad(null)}
+      kirim={async (pin) => { await kfetch('/kiosk/staff/unpair', pair.token, { method: 'POST', json: { pin } }); setPad(null); onUnpair(); }} />}
+    {sesi && <StaffPanel deviceToken={pair.token} sesi={sesi} keluar={keluarStaf} lunasKiosk={lunasKiosk} cetakUlang={mode.cetakStruk ? (o) => { dicetakUlang.current = false; setUlang(o); } : null} />}
+    {ulangEl}
+  </>);
 
   const cats = useMemo(() => ['Semua', ...Array.from(new Set(prods.map((p) => p.category).filter(Boolean)))], [prods]);
   const shown = prods.filter((p) => (cat === 'Semua' || p.category === cat) && p.name.toLowerCase().includes(q.toLowerCase()));
@@ -258,7 +281,7 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
     const done = order.status === 'SELESAI' || order.status === 'DIBAYAR';
     return (
       <div className="kiosk">
-        <header className="khd"><b style={{ fontSize: 20 }}>{order.status === 'MENUNGGU_BAYAR' ? 'Bayar pesananmu' : done ? 'Pembayaran berhasil' : 'Pembayaran tidak berhasil'}</b><span />{order.status === 'MENUNGGU_BAYAR' && <button className="kbtn ghost" onClick={reset}>Batalkan</button>}</header>
+        <header className="khd"><div className="row" style={{ gap: 12 }}><img src="/logo-2m.png" width={40} height={40} style={{ borderRadius: 8 }} alt="Logo 2M Sembako" draggable={false} {...tombolStaf} /><b style={{ fontSize: 20 }}>{order.status === 'MENUNGGU_BAYAR' ? 'Bayar pesananmu' : done ? 'Pembayaran berhasil' : 'Pembayaran tidak berhasil'}</b></div><span />{order.status === 'MENUNGGU_BAYAR' && <button className="kbtn ghost" onClick={reset}>Batalkan</button>}</header>
         <div className="kpick">
           {done ? (<>
             <span className="cfic pop" style={{ width: 84, height: 84, borderRadius: '50%', background: 'var(--success-50)', color: 'var(--success)', fontSize: 42, fontWeight: 800 }}>✓</span>
@@ -273,6 +296,7 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
           </>)}
         </div>
         {strukEl}
+        {stafEl}
       </div>
     );
   }
@@ -285,10 +309,10 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
       <div className="k2l">
         {offlineAktif && <div className="kofl" role="status"><b>Offline</b><span>Katalog {katalogAt ? `terakhir ${new Date(katalogAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}` : 'terakhir'}. Pembayaran dikunci sampai internet tersambung lagi.</span></div>}
         <header className="k2h">
-          <img src="/logo-2m.png" width={56} height={56} style={{ borderRadius: 10 }} alt="Logo 2M Sembako" />
+          <img src="/logo-2m.png" width={56} height={56} style={{ borderRadius: 10 }} alt="Logo 2M Sembako" draggable={false} {...tombolStaf} />
           <div style={{ minWidth: 0 }}><h1>Belanja sendiri, bayar QRIS</h1><p>2M Sembako {(mode.branchName || pair.branchName).replace('2M Sembako - ', '')} · ambil barang di meja pengambilan</p></div>
           <input className="shopsearch" style={{ marginLeft: 'auto', maxWidth: 260, flex: '0 1 260px', padding: '0 16px' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari barang…" aria-label="Cari barang" />
-          <button className="k2x" aria-label="Lepas pairing (tekan 7 kali)" onClick={() => { taps.current += 1; if (taps.current >= 7) { taps.current = 0; if (window.confirm('Lepas pairing perangkat ini?')) onUnpair(); } }}>⚙</button>
+          <button className="k2x" aria-label="Lepas pairing (tekan 7 kali)" onClick={() => { const r = ketuk(gear.current, Date.now(), TAP_GEAR, TAP_GEAR_MS); gear.current = r.riwayat; if (r.cukup) setPad('lepas'); }}>⚙</button>
         </header>
         <nav className="k2c" aria-label="Kategori">{cats.map((c) => <button key={c} className="k2chip" aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}</nav>
         <section className="k2g">
@@ -323,6 +347,7 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
         <div className="k2tot"><span>Total ({n} barang)</span><b>{rp(Math.ceil(total / 100) * 100)}</b></div>
         <button className="kbtn big" disabled={cart.length === 0 || busy || offlineAktif} onClick={pay}>{busy ? 'Memproses…' : offlineAktif ? 'Bayar dikunci (offline)' : 'Bayar dengan QRIS'}</button>
       </aside>
+      {stafEl}
     </div>
   );
 }

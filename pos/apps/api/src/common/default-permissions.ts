@@ -15,5 +15,6 @@ export const DEFAULT_ACTION_PERMISSIONS: {
   { key: 'stock.transfer', label: 'Ajukan, kirim, terima transfer stok', category: 'stock', description: 'Alur transfer antar cabang. Persetujuan tetap oleh Superadmin.', allowedRoles: ['KEPALA_CABANG'] },
   { key: 'finance.expense', label: 'Catat pengeluaran', category: 'finance', description: 'Menambah data pengeluaran cabang.', allowedRoles: ['KEPALA_CABANG'] },
   { key: 'finance.pay_debt', label: 'Bayar hutang', category: 'finance', description: 'Mencatat pembayaran hutang supplier.', allowedRoles: ['KEPALA_CABANG'] },
+  { key: 'kiosk.confirm_payment', label: 'Konfirmasi bayar kiosk', category: 'kiosk', description: 'Membuka panel staf di kiosk swalayan dengan PIN pribadi: tandai lunas / batalkan pesanan QRIS manual. Kasir yang diberi izin ini bisa membuat PIN di menu PIN Saya.', allowedRoles: ['KEPALA_CABANG'] },
   { key: 'finance.receive_receivable', label: 'Terima pembayaran piutang', category: 'finance', description: 'Mencatat pembayaran piutang pelanggan.', allowedRoles: ['KEPALA_CABANG', 'KASIR'] },
 ];

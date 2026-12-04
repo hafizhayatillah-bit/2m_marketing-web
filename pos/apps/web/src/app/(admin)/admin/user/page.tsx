@@ -84,7 +84,7 @@ export default function UserPage() {
           {pg.rows.map((u) => { const st = state(u); return (
             <tr key={u.id}>
               <td><b>{u.name}</b><br /><span className="hint">{u.username}{u.id === me.id ? ' · kamu' : ''}</span></td>
-              <td>{ROLE[u.role]}{u.role === 'KEPALA_CABANG' && <><br /><span className="hint">{u.hasPin ? 'PIN sudah dibuat' : 'Belum buat PIN'}</span></>}</td>
+              <td>{ROLE[u.role]}{(u.role === 'KEPALA_CABANG' || (u.role === 'KASIR' && u.hasPin)) && <><br /><span className="hint">{u.hasPin ? 'PIN sudah dibuat' : 'Belum buat PIN'}</span></>}</td>
               <td>{u.allBranches || u.role === 'SUPERADMIN' ? <span className="pill" style={{ border: '1px solid var(--accent)', color: 'var(--accent)' }}>Semua cabang</span> : u.branches.map((b) => <span key={b.branch.code} className="pill st-blue" style={{ margin: '0 4px 4px 0' }}>{short(b.branch.name)}</span>)}</td>
               <td className="nw">{u.lastLoginAt ? ago(u.lastLoginAt) : 'Belum pernah'}</td>
               <td><span className={`pill ${st === 'Aktif' ? 'st-on' : st === 'Terkunci' ? 'st-red' : 'st-off'}`}>{st}</span></td>

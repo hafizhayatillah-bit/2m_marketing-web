@@ -34,7 +34,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 05 | Kunci layar (#1) + paket setup PC toko (#5) | 04 | Sonnet 5.5 | high | ✅ |
 | 06 | Kiosk offline (#2) + sinyal hidup & katalog berkala (#9) | 04 | Opus 5.5 | high | ✅ |
 | 07 | Cetak struk otomatis (#3) | 04 | Opus 5.5 | medium | ✅ |
-| 08 | Panel PIN staf di kiosk (#4) + lepas pairing pakai PIN (#11) | 04 | Opus 5.5 | high | ⬜ |
+| 08 | Panel PIN staf di kiosk (#4) + lepas pairing pakai PIN (#11) | 04 | Opus 5.5 | high | ✅ |
 | 09 | UX kiosk semua cabang (#6, #7, #8, #10, #12) | 01 | Sonnet 5.5 | high | ⬜ |
 | 10 | Matikan toko online bawaan POS | 04 | Sonnet 5.5 | high | ⬜ |
 | 11 | Website membaca produk dari POS | 03, 10 | Opus 5.5 | high | ⬜ |
@@ -514,6 +514,41 @@ Rute di Caddy:
 - `npm test` lolos, termasuk tes baru.
 - Alur lengkap di lokal: pesanan kiosk → buka panel dengan PIN → Tandai lunas → kiosk pindah ke layar sukses.
 - Panel PIN hanya muncul di kiosk swalayan. Lepas pairing pakai PIN berlaku di semua cabang.
+
+**Catatan**
+- **Selesai 4 Des 2026 (✅, lokal; belum di-deploy).** Branch `wp-08-panel-pin-staf`. Rincian file di `pos/ASAL.md`. Tanpa migrasi database: izin baru dibuat seed saat container start (tidak menimpa izin yang sudah ada).
+- **Yang dibuat:**
+  - Izin aksi **"Konfirmasi bayar kiosk"** (`kiosk.confirm_payment`, kategori `kiosk`): bawaan Kepala Cabang, Superadmin selalu, Kasir tidak (bisa dinyalakan di Data Master › Izin Aksi).
+  - API `kiosk/staff/*` (token kiosk + PIN): `login` → sesi 5 menit, `orders` (menunggu bayar + 10 terakhir, hanya pesanan kiosk cabang ini), `orders/:id/confirm` (pakai `confirmManual`), `orders/:id/cancel` (pakai `moveOrder` BATAL), `logout`, `unpair`. Audit log: `kiosk.staff_login`, `kiosk.confirm_payment`, `kiosk.cancel_order`, `kiosk.unpair`, lengkap dengan nama karyawan + perangkat. Riwayat pesanan mencatat "Lunas dikonfirmasi di kiosk · <nama> · <perangkat>".
+  - Kiosk: logo ditekan-tahan 1,5 detik atau di-tap 5× (dalam 3 detik) → keypad PIN → panel "Mode staf" (Tandai lunas, Batalkan, Cetak ulang struk). Peringatan *cocokkan nominal di aplikasi merchant* tampil di atas panel dan lagi di dialog konfirmasi bersama nominal besar. Logo juga ada di layar bayar, supaya petugas bisa membuka panel saat pelanggan sedang di layar QR. Pesanan yang sedang tampil ditandai lunas → panel tertutup dan kiosk langsung ke layar sukses (struk otomatis WP-07 jalan).
+  - ⚙ 7× (dalam 5 detik) → keypad PIN **lepas pairing** (Kepala Cabang cabang itu / Superadmin) di semua cabang, menggantikan `window.confirm`. Token perangkat ikut dicabut di server, jadi perlu kode pairing baru.
+  - PIN Saya untuk Kasir: halaman `/pin` (Kasir tidak bisa membuka back office) dengan tautan di layar kasir (ikon kunci + tombol di dialog Buka shift), hanya untuk Kasir berizin. `/pin-saya` back office memakai form yang sama.
+- **Keputusan:**
+  - Kunci salah PIN **per perangkat** (5× → 1 menit), di memori API. PIN karyawan yang tidak berhak (cabang lain / tanpa izin) dihitung **salah** dengan pesan yang sama ("PIN salah atau tidak punya izin"), supaya tidak ketahuan PIN siapa yang benar.
+  - **PIN harus unik di antara karyawan yang bisa bertemu di cabang yang sama** (cakupan cabang beririsan, termasuk Superadmin/semua cabang). Dicek saat menyimpan PIN, karena konfirmasi harus tercatat atas nama yang tepat. PIN sama di cabang berbeda boleh. Kalau tetap ada PIN kembar (data lama), panel menolak dengan pesan minta ganti PIN.
+  - Sesi staf **5 menit absolut** (tidak diperpanjang), plus panel tertutup sendiri setelah 60 detik tidak disentuh dan keypad setelah 30 detik. Setiap aksi mengecek ulang: karyawan masih aktif, izin, akses cabang, dan kiosk masih swalayan. Token staf yang dipakai dari perangkat lain langsung hangus.
+  - Panel hanya menampilkan dan mengubah **pesanan kiosk** cabang perangkat. Tandai lunas/batal hanya untuk status **Menunggu bayar** (pesanan kedaluwarsa tidak bisa "dilunasi" dari kiosk; itu urusan back office karena perlu refund).
+  - Konfirmasi lunas tetap lewat `confirmManual`, jadi hanya bekerja di mode pembayaran **manual** (sama seperti back office).
+  - Cetak ulang struk hanya tampil kalau "Cetak struk otomatis di kiosk" aktif untuk cabang itu.
+  - Persetujuan selisih kas saat tutup shift **tidak berubah**: hanya PIN Kepala Cabang/Superadmin.
+- **Verifikasi:**
+  - `npm test`: 102 lolos (19 baru di `kiosk-staff.test.ts` + `kiosk-staff-web.test.ts`): PIN salah ditolak dan terkunci 1 menit per perangkat, karyawan cabang lain ditolak, Kasir tanpa izin ditolak / dengan izin diterima, hanya kiosk swalayan, PIN kembar ditolak, konfirmasi dan batal tercatat di audit, sesi 5 menit + terikat perangkat + dicek ulang, lepas pairing (Kasir ditolak, Kepala Cabang cabang itu diterima, berlaku di non-swalayan), aturan PIN Saya. `npm run typecheck -w apps/web`, `npm run build -w apps/api`, `npm run build -w apps/web` (ekspor statis, termasuk `/pin`) lolos.
+  - **Lokal ujung-ke-ujung** (Postgres 17 sementara di Docker, migrasi via `psql` + seed, API `dist` mode manual, web `next dev`; container sudah dihapus):
+    - API PIN Saya: Kasir tanpa izin `canSetPin: false` dan simpan 403; setelah izin diberikan bisa; PIN sama dengan Kacab JB ditolak; PIN sama dengan Kacab cabang lain diterima.
+    - Kiosk Jatibening Baru (swalayan): pesanan → layar bayar → logo tap 5× → keypad → PIN salah ditolak → PIN Kasir JB (berizin) → panel → Tandai lunas → kiosk pindah ke **layar sukses**, struk tercetak 1×. Audit `kiosk.staff_login` + `kiosk.confirm_payment` atas nama Kasir JB + perangkat; riwayat pesanan terisi; penjualan terbentuk.
+    - Tekan-tahan logo: belum terbuka di 0,8 detik, terbuka di 1,7 detik. PIN Kacab JB (sama dengan Kacab Tambun) terbaca sebagai Kacab JB di kiosk JB. Cetak ulang struk 1× (struk dibersihkan lagi, panel tetap terbuka). Batalkan → status Dibatalkan, audit `kiosk.cancel_order`.
+    - ⚙ 7× → keypad "Lepas pairing": PIN Kasir ditolak, PIN Kacab JB → pairing lepas (localStorage bersih, `tokenHash` dicabut di DB, audit `kiosk.unpair`).
+    - Kiosk Tambun (non-swalayan): tap/tekan-tahan logo tidak membuka apa pun, `POST /kiosk/staff/login` 403; ⚙ 7× + PIN Kacab Tambun → pairing lepas.
+    - Kasir berizin: tombol "PIN Saya" di dialog Buka shift → halaman `/pin` tampil.
+- **Belum bisa dicek:**
+  - Layar sentuh sungguhan (tekan-tahan dengan jari, tap 5× di logo) di PC toko. Di panel browser, tekan-tahan disimulasikan lewat pointer event. Cek di WP-12/WP-13.
+  - Restart container API menghapus kunci salah PIN dan sesi staf (di memori); petugas cukup memasukkan PIN lagi. Kalau nanti API jalan di lebih dari satu instance, pindahkan ke database.
+- **Temuan saat uji (bukan bug WP ini):** di `next dev`, service worker kiosk/kasir (WP-06) menyajikan `/_next/static/*` dari cache lebih dulu, sedangkan nama file dev tidak berubah saat isinya berubah. Akibatnya CSS/JS lama tetap terpakai setelah kode diubah. Di produksi aman (nama file ber-hash). Saat uji lokal, hapus SW + cache dulu (DevTools › Application, atau `navigator.serviceWorker.getRegistrations()` lalu `unregister`).
+- **Untuk WP berikutnya:**
+  - WP-09 (#10 bayar manual): teks "tunjukkan bukti ke petugas" cocok dengan panel ini; petugas membuka panel lewat logo di layar bayar.
+  - WP-12: tambahkan ke checklist: buat akun karyawan uji + izin + PIN, buka panel di Pusat (swalayan sementara), Tandai lunas, lepas pairing pakai PIN.
+  - WP-13 runbook: setiap karyawan Jatibening membuat PIN di `/pin` (Kasir) atau PIN Saya (Kepala Cabang), dan PIN tidak boleh sama satu sama lain.
+  - Lepas pairing pakai PIN butuh internet. Kalau kiosk offline dan harus dilepas: Admin › Perangkat Kiosk › Kode baru (token lama dicabut, kiosk lepas sendiri begitu online), atau hapus data situs di Chrome PC toko.
 
 ---
 
