@@ -775,13 +775,13 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
   - `npm test` 124 lolos, `npm run build -w apps/api`, `npm run typecheck -w apps/web`, `npm run build -w apps/web` (ekspor statis) lolos.
 - **Catatan UX (tidak diperbaiki):** di produksi setiap simpan ±2–6 detik (browser → Render Ohio → Supabase); tampilan sakelar/daftar baru berubah setelah itu, sehingga sakelar mudah ter-klik dua kali (terjadi pada "Toko online bawaan buka"). Saran: tombol/sakelar dinonaktifkan selama menyimpan. Kiosk sekilas menampilkan "Barang tidak ditemukan" sebelum katalog pertama datang (saran: "Memuat…").
 - **Belum dicek (butuh user):**
-  - Akun Kasir + Kepala Cabang uji (Pusat) → login 3 peran; Kepala Cabang hanya Pusat, menu "Kiosk" tanpa "Pengaturan Kiosk & Pembayaran".
+  - Akun Kasir + Kepala Cabang uji (Pusat) → login 3 peran; Kepala Cabang hanya Pusat, menu "Kiosk" tanpa "Pengaturan Kiosk & Pembayaran". **Keputusan user (4 Des): akun dummy dulu, bukan akun tetap karyawan:** `uji-kasir` ("UJI Kasir", Kasir) dan `uji-kacab` ("UJI Kepala Cabang", Kepala Cabang), divisi + akses cabang hanya Pusat. Kata sandi diisi user sendiri di form Data User (Claude tidak mengetik kata sandi). Akun karyawan sungguhan dibuat di WP-13.
   - Karyawan uji + izin "Konfirmasi bayar kiosk" + PIN → panel PIN di kiosk Pusat, Tandai lunas, cetak struk, lepas pairing pakai PIN.
   - Gambar QRIS statis asli (kasir + kiosk).
   - Produk unggulan di admin website (HTTP Basic).
   - PC toko: layar sentuh, kunci layar/fullscreen, offline + pulih, printer thermal.
   - Render Metrics (memori) + Supabase connections saat jam ramai; Search Console.
-- **Langkah 5 (bersih-bersih, setelah semua dicek):** matikan swalayan Pusat; arsipkan/hapus 3 produk UJI + kategori "Uji Coba"; hapus perangkat "UJI Kiosk Pusat"; transaksi uji tetap tercatat di laporan (tidak bisa dihapus, hanya void) — sebaiknya di-void supaya laporan bersih.
+- **Langkah 5 (bersih-bersih, setelah semua dicek):** matikan swalayan Pusat; arsipkan/hapus 3 produk UJI + kategori "Uji Coba"; hapus perangkat "UJI Kiosk Pusat"; hapus akun `uji-kasir` / `uji-kacab` (kalau sudah punya transaksi/shift, hanya bisa diarsipkan); transaksi uji tetap tercatat di laporan (tidak bisa dihapus, hanya void) — sebaiknya di-void supaya laporan bersih.
 
 ---
 
