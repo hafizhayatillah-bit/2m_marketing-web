@@ -1,8 +1,8 @@
 # Runbook peralihan: Jatibening Baru pindah ke 2m-sembako-pos
 
-Cabang: **2M Sembako - Jatibening Baru** (kode `8345007`). Dari kiosk lama (`kiosk-web`, dilayani FastAPI) ke kiosk swalayan 2m-sembako-pos.
+Cabang: **2M Sembako - Jatibening Baru** (kode `8345007`). Kiosk swalayan 2m-sembako-pos dipasang di PC toko untuk pertama kali. Kiosk lama (`kiosk-web`) di cabang ini hanya sampai tahap uji dan **belum pernah dipakai jualan sungguhan**, jadi tidak ada data atau kebiasaan pelanggan yang dipindah.
 
-**Tujuan:** Jatibening Baru jualan seharian penuh di 2m-sembako-pos tanpa kembali ke kiosk lama, dan toko tidak berhenti jualan selama peralihan.
+**Tujuan:** Jatibening Baru jualan seharian penuh lewat kiosk swalayan 2m-sembako-pos, dan toko tidak berhenti jualan selama pemasangan (kasir di meja tetap jalan).
 
 **Alamat yang dipakai**
 
@@ -11,9 +11,9 @@ Cabang: **2M Sembako - Jatibening Baru** (kode `8345007`). Dari kiosk lama (`kio
 | Back office, kasir, kiosk POS | `https://twom-pos-web.onrender.com` |
 | Kiosk | `https://twom-pos-web.onrender.com/kiosk/` (sama untuk semua cabang; cabang ditentukan **kode pairing**) |
 | API POS (lewat static site) | `/api/*` → `https://2msembako.id/pos-api/*` |
-| Kiosk lama (untuk rencana mundur) | sebagaimana terpasang di PC toko sekarang (lihat Persiapan, langkah 3) |
+| Kiosk lama (`kiosk-web`) | Hanya sisa uji. Tidak dipakai lagi dan tidak jadi rencana mundur. |
 
-**Prinsip:** kiosk lama **tidak dimatikan dan tidak dihapus** sampai WP-14. Selama itu, mundur = pasang lagi autostart lama di PC toko.
+**Prinsip:** kiosk lama hanya uji, jadi **rencana mundur = hentikan kiosk baru** (toko tetap jualan lewat kasir). Tidak ada sistem lama yang perlu dikembalikan.
 
 ---
 
@@ -44,19 +44,13 @@ Cabang: **2M Sembako - Jatibening Baru** (kode `8345007`). Dari kiosk lama (`kio
    - [ ] akun `uji-kasir` dan `uji-kacab` diarsipkan;
    - [ ] transaksi uji INV-8345008-20261204-0001 s/d -0003 di-void.
 2. Siapkan **daftar produk Jatibening Baru** dalam Excel (lihat H-3, langkah 1). Kumpulkan dulu: kode, nama, satuan, barcode, modal, harga retail/warung/rekan/grosir.
-3. **Catat cara kiosk lama dijalankan di PC toko** (untuk rencana mundur). Di PowerShell akun `kiosk` di PC toko:
-
-   ```powershell
-   $s = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Startup'))\2M Kiosk.lnk"); $s.Arguments
-   ```
-
-   Salin hasilnya (berisi `-Url "..."` kiosk lama, termasuk `?branch=...&paper=...`) ke tempat aman. **Jangan** simpan password atau token. Simpan juga folder `kiosk-web\setup\` lama di flashdisk; versi di repo ini sudah bisa dipakai.
+3. **Tentukan siapa yang menjual di meja kasir saat hari H** (kasir POS di `/kasir` atau cara yang dipakai sekarang). Satu cabang, satu sistem untuk transaksi meja; kiosk swalayan hanya untuk pembelian pelanggan sendiri.
 
 ---
 
 ## H-3: siapkan data di back office
 
-Semua dikerjakan **Superadmin** di `https://twom-pos-web.onrender.com`. Kiosk lama tetap jalan seperti biasa.
+Semua dikerjakan **Superadmin** di `https://twom-pos-web.onrender.com`. Toko jualan seperti biasa.
 
 ### 1. Impor produk (Excel)
 
@@ -107,7 +101,7 @@ Di **Kiosk → Pengaturan Kiosk & Pembayaran**, pilih cabang **Jatibening Baru**
 - [ ] **Cetak struk otomatis di kiosk** → nyala (ikut swalayan selama belum pernah diatur; nyalakan eksplisit supaya pasti).
 - [ ] **Kiosk: tanya "Masih belanja?" setelah (detik)** → 90 (bawaan; boleh diubah 30–600).
 
-> Sakelar tidak mengubah kiosk lama. Kiosk baru membaca sakelar setiap dibuka; PC toko belum memakainya sampai hari H.
+> Kiosk membaca sakelar setiap dibuka. PC toko belum memakai kiosk baru sampai H-1.
 
 ### 5. Daftarkan perangkat kiosk
 
@@ -121,7 +115,7 @@ Di **Kiosk → Pengaturan Kiosk & Pembayaran**, pilih cabang **Jatibening Baru**
 
 ## H-1: uji di PC toko (profil Chrome terpisah)
 
-Dikerjakan **setelah toko tutup**, dengan kiosk lama sudah ditutup. Profil terpisah supaya pairing uji tidak ikut ke hari H.
+Dikerjakan **setelah toko tutup**, dan tanpa kiosk lama yang terbuka. Profil terpisah supaya pairing uji tidak ikut ke hari H.
 
 **Yang dibawa:** keyboard USB, flashdisk berisi folder `pos\setup\kiosk\`, HP untuk uji QRIS, satu barang murah (target Rp1.000–Rp2.000).
 
@@ -152,9 +146,9 @@ Dikerjakan **setelah toko tutup**, dengan kiosk lama sudah ditutup. Profil terpi
    Remove-Item -Recurse -Force C:\kiosk-chrome-uji
    ```
 
-7. Nyalakan lagi kiosk lama (restart PC cukup, karena autostart lama belum diganti).
+7. Biarkan autostart belum dipasang; itu dilakukan di hari H.
 
-**Kalau ada yang gagal di H-1:** perbaiki dulu. Kiosk lama tetap jalan, jadi tidak ada tekanan. Jangan lanjut ke hari H sebelum cetak struk, panel PIN, dan pulih offline lolos.
+**Kalau ada yang gagal di H-1:** perbaiki dulu. Toko tetap jualan seperti biasa, jadi tidak ada tekanan. Jangan lanjut ke hari H sebelum cetak struk, panel PIN, dan pulih offline lolos.
 
 ---
 
@@ -165,7 +159,7 @@ Dikerjakan **setelah toko tutup**, dengan kiosk lama sudah ditutup. Profil terpi
 ### 1. Siapkan PC toko
 
 - [ ] Keyboard USB terpasang. Printer thermal menyala dan jadi default.
-- [ ] Kiosk lama masih berjalan (jangan ditutup dulu; nanti diganti di langkah 4).
+- [ ] Kalau masih ada sisa kiosk lama (autostart/Chrome kiosk lama) di PC, tutup dulu; dihapus di langkah 4.
 
 ### 2. Opname → stok awal
 
@@ -186,7 +180,7 @@ Stok di POS dimulai bersih (data lama tidak dipindah). Hitung fisik semua barang
 
 Login akun `kiosk` di PC toko, buka folder `pos\setup\kiosk\` (salinan flashdisk).
 
-1. **Tutup kiosk lama** (kiosk lama memakai profil `C:\kiosk-chrome` dan shortcut yang sama). Buat file `STOP` supaya watchdog tidak membukanya lagi:
+1. **Tutup sisa kiosk lama kalau ada** (memakai profil `C:\kiosk-chrome` dan shortcut yang sama). Buat file `STOP` supaya watchdog tidak membukanya lagi:
 
    ```powershell
    New-Item C:\kiosk-chrome\STOP
@@ -201,8 +195,8 @@ Login akun `kiosk` di PC toko, buka folder `pos\setup\kiosk\` (salinan flashdisk
    & "C:\Program Files\Google\Chrome\Application\chrome.exe" --user-data-dir=C:\kiosk-chrome "https://twom-pos-web.onrender.com/kiosk/"
    ```
 
-   Ketik kode → **Pasangkan** → pastikan katalog muncul → tutup Chrome. (Kiosk lama memakai alamat lain, jadi pairing lama tidak bentrok; kalau mau profil benar-benar bersih, hapus `C:\kiosk-chrome` dulu **setelah** mencatat alamat lama di Persiapan langkah 3.)
-4. **Pasang autostart baru.** Ini menimpa shortcut dan watchdog lama:
+   Ketik kode → **Pasangkan** → pastikan katalog muncul → tutup Chrome. (Kalau mau profil benar-benar bersih dari sisa uji kiosk lama, hapus folder `C:\kiosk-chrome` dulu.)
+4. **Pasang autostart baru.** Ini menimpa shortcut dan watchdog lama kalau ada:
 
    ```powershell
    Remove-Item C:\kiosk-chrome\STOP -ErrorAction SilentlyContinue
@@ -233,21 +227,12 @@ Ulangi inti H-1 dengan kiosk sungguhan:
 
 ## Rencana mundur
 
-**Kapan mundur:** gagal sebelum jam buka dan tidak bisa diperbaiki sebelum **batas keputusan 45 menit sebelum buka**; atau pada hari H ada masalah yang membuat toko tidak bisa menjual di kiosk baru. Kiosk lama masih aktif (service FastAPI-nya tidak diubah).
+**Kapan mundur:** gagal sebelum jam buka dan tidak bisa diperbaiki sebelum **batas keputusan 45 menit sebelum buka**; atau pada hari H ada masalah yang membuat kiosk tidak bisa dipakai pelanggan. Kiosk lama tidak ada untuk dikembalikan; mundur berarti **kiosk swalayan belum dibuka** dan toko jualan lewat kasir.
 
-1. Tutup kiosk baru: `New-Item C:\kiosk-chrome\STOP`, lalu `Alt + F4`.
-2. Pasang lagi autostart lama dengan **alamat yang dicatat di Persiapan langkah 3** (dari folder `kiosk-web\setup\` di flashdisk atau repo):
-
-   ```powershell
-   Remove-Item C:\kiosk-chrome\STOP -ErrorAction SilentlyContinue
-   powershell -ExecutionPolicy Bypass -File C:\kiosk-setup-lama\install-autostart.ps1 -Url "<alamat kiosk lama yang dicatat>" -StartNow
-   ```
-
-3. Restart PC → kiosk lama terbuka. Jualan lanjut seperti sebelumnya.
-4. Di back office POS: nonaktifkan sakelar swalayan Jatibening Baru dan hapus perangkat kiosk, lalu tulis penyebab kegagalan di plan.md (WP-13 ditandai 🟨/⛔).
-5. Data yang sudah masuk ke POS (produk, akun, stok awal) **tidak dibuang**; coba lagi setelah masalah diperbaiki.
-
-> Rencana mundur hanya berlaku sampai WP-14. Setelah WP-14, kiosk lama dihapus.
+1. Hentikan kiosk: `New-Item C:\kiosk-chrome\STOP`, lalu `Alt + F4`.
+2. Kalau perlu autostart dicopot: `powershell -ExecutionPolicy Bypass -File C:\kiosk-setup\install-autostart.ps1 -Uninstall`.
+3. Di back office: nonaktifkan sakelar swalayan Jatibening Baru (dan hapus perangkat kiosk kalau PC diganti), lalu tulis penyebabnya di plan.md.
+4. Data yang sudah masuk ke POS (produk, akun, stok awal) **tidak dibuang**; coba lagi setelah masalah diperbaiki.
 
 ---
 
@@ -280,10 +265,10 @@ Cek setiap hari (±15 menit), dan catat hasilnya.
 
 ## Selesai jika
 
-- [ ] Jatibening Baru jualan **seharian penuh** di 2m-sembako-pos tanpa kembali ke kiosk lama.
+- [ ] Jatibening Baru jualan **seharian penuh** di 2m-sembako-pos tanpa kiosk dimatikan lagi karena masalah.
 - [ ] Laporan H+1 s/d H+7 sesuai catatan toko; tidak ada selisih stok yang tidak bisa dijelaskan.
 - [ ] Sebagian uji tertunda WP-12 di plan.md (**Maintenance**) bisa dicentang karena terjadi sendiri: gambar QRIS asli, panel PIN kiosk, PC toko (layar sentuh, kunci layar, offline-pulih, printer), jam ramai.
-- [ ] WP-14 baru dijalankan **minimal satu minggu stabil** setelah hari H.
+- [ ] WP-14 **tidak menunggu** hari H (kiosk lama belum pernah dipakai jualan), jadi bebas dijalankan kapan saja.
 
 ## Dokumen terkait
 
