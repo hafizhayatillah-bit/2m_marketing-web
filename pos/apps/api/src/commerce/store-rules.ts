@@ -6,20 +6,35 @@ export interface StoreCfg {
   kiosk: boolean;
   /** Kiosk swalayan (tanpa petugas). Fitur kunci layar, offline, cetak struk, panel PIN mengikuti ini. */
   swalayan: boolean;
+  /** Cetak struk otomatis di kiosk setelah lunas (WP-07). Kalau belum pernah diatur, ikut `swalayan`. */
+  cetakStrukKiosk: boolean;
   ambil: boolean;
   antar: boolean;
   jam: string;
   minOrder: number;
   akses: 'Semua' | 'Hanya terdaftar';
 }
-export const DEFAULT_STORE: StoreCfg = { online: true, kiosk: true, swalayan: false, ambil: true, antar: true, jam: '07.00–21.00', minOrder: 0, akses: 'Semua' };
+export const DEFAULT_STORE: StoreCfg = { online: true, kiosk: true, swalayan: false, cetakStrukKiosk: false, ambil: true, antar: true, jam: '07.00–21.00', minOrder: 0, akses: 'Semua' };
 
 type StoreJson = { branches?: Record<string, Partial<StoreCfg>> } | null | undefined;
 
-/** Setelan satu cabang, digabung dengan bawaan. `swalayan` hanya `true` kalau tersimpan persis `true`. */
+/**
+ * Setelan satu cabang, digabung dengan bawaan. `swalayan` hanya `true` kalau tersimpan persis `true`.
+ * `cetakStrukKiosk` yang belum pernah diatur (bukan boolean) mengikuti `swalayan`.
+ */
 export function storeFor(store: unknown, branchId?: string): StoreCfg {
   const saved = branchId ? ((store as StoreJson)?.branches?.[branchId] ?? {}) : {};
-  return { ...DEFAULT_STORE, ...saved, swalayan: saved.swalayan === true };
+  const swalayan = saved.swalayan === true;
+  const cetakStrukKiosk = typeof saved.cetakStrukKiosk === 'boolean' ? saved.cetakStrukKiosk : swalayan;
+  return { ...DEFAULT_STORE, ...saved, swalayan, cetakStrukKiosk };
+}
+
+/** Lebar kertas struk kiosk yang didukung (mm). */
+export const PAPER_MM = [58, 80] as const;
+export type PaperMm = (typeof PAPER_MM)[number];
+/** Nilai lebar kertas yang aman: selain 80 dianggap 58 (bawaan). */
+export function paperMmOf(v: unknown): PaperMm {
+  return Number(v) === 80 ? 80 : 58;
 }
 
 export interface SwalayanChange { branchId: string; from: boolean; to: boolean }

@@ -33,7 +33,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 04 | Sakelar swalayan per cabang + `GET /kiosk/config` (#0) | 01 | Opus 5.5 | medium | ✅ |
 | 05 | Kunci layar (#1) + paket setup PC toko (#5) | 04 | Sonnet 5.5 | high | ✅ |
 | 06 | Kiosk offline (#2) + sinyal hidup & katalog berkala (#9) | 04 | Opus 5.5 | high | ✅ |
-| 07 | Cetak struk otomatis (#3) | 04 | Opus 5.5 | medium | ⬜ |
+| 07 | Cetak struk otomatis (#3) | 04 | Opus 5.5 | medium | ✅ |
 | 08 | Panel PIN staf di kiosk (#4) + lepas pairing pakai PIN (#11) | 04 | Opus 5.5 | high | ⬜ |
 | 09 | UX kiosk semua cabang (#6, #7, #8, #10, #12) | 01 | Sonnet 5.5 | high | ⬜ |
 | 10 | Matikan toko online bawaan POS | 04 | Sonnet 5.5 | high | ⬜ |
@@ -468,6 +468,27 @@ Rute di Caddy:
 
 **Catatan**
 - Cetak tanpa dialog hanya kalau Chrome dijalankan dengan `--kiosk-printing` (sudah ada di skrip WP-05).
+- **Selesai 4 Des 2026 (✅, lokal; belum di-deploy).** Branch `wp-07-cetak-struk`. Rincian file di `pos/ASAL.md`.
+- **Yang dibuat:**
+  - Migrasi `20261204120000_kiosk_paper_mm`: `KioskDevice.paperMm` (bawaan 58). Diatur di Admin → Perangkat Kiosk (Ubah → "Lebar kertas struk"), tampil di tabel ("struk 58 mm").
+  - `StoreCfg.cetakStrukKiosk` + sakelar "Cetak struk otomatis di kiosk" di Pengaturan Toko. **Bawaan ikut `swalayan` selama belum pernah diatur**; setelah diatur, nilainya berdiri sendiri (cabang non-swalayan bisa menyalakannya).
+  - `/kiosk/config` dan `/kiosk/pair` mengirim `cetakStruk`, `paperMm` (config juga alamat + telepon cabang). Respons pesanan (`view()`) sekarang menyertakan nama barang dan `payment.paidAt`.
+  - Kiosk: setelah status lunas (`DIBAYAR`/`SELESAI`) → tandai `sessionStorage` `kiosk-struk:<nomor>` → struk dirender ke `body` (tata letak THERMAL kasir + logo, `@page` 58/80 mm) → `window.print()` setelah logo dimuat. Layar sukses: "Struk sedang dicetak. Ambil struk di printer."
+- **Keputusan:**
+  - Cetak di halaman yang sama (portal + `@media print` lewat `body.kstruk-cetak`), **bukan** jendela pop-up seperti dialog invoice kasir, supaya `--kiosk-printing` langsung mencetak tanpa pop-up.
+  - Tidak mencetak saat kiosk swalayan offline (saran WP-06). Penanda `sessionStorage` dipasang **sebelum** cetak, jadi gagal cetak tidak diulang otomatis; cetak ulang ada di panel staf WP-08.
+- **Verifikasi:**
+  - `npm test`: 83 lolos (5 baru: `kiosk-struk.test.ts` + 3 di `store.test.ts`; tes `kioskConfig` WP-04 diperbarui). `npm run typecheck -w apps/web`, `npm run build -w apps/api`, `npm run build -w apps/web` (ekspor statis) lolos.
+  - Migrasi: kedua migrasi diterapkan berurutan ke Postgres 17 kosong lewat `psql` (kolom `paperMm integer default 58` ada). **`prisma migrate deploy` ditahan pengaman Blast Radius** (sama seperti WP-02/04), jadi belum dijalankan dengan Prisma sendiri.
+  - **Lokal ujung-ke-ujung** (Postgres 17 sementara di Docker, sudah dihapus; API `dist` mode `manual`; web `next dev`): kiosk JB dipasangkan lewat UI, swalayan nyala, cetak struk belum diatur → `cetakStruk: true`. Pesanan → konfirmasi lunas dari back office → `window.print()` terpanggil **1×** per pesanan dengan `@page{size:58mm auto}` dan lebar isi 52 mm; isi struk benar (cabang, alamat, nomor, waktu, barang, subtotal, pembulatan, total, QRIS, LUNAS). Penanda `sessionStorage` tetap ada setelah reload. Lebar diubah ke 80 mm → `@page 80mm`, isi 74 mm. Sakelar dimatikan lewat UI → tidak ada cetak dan tidak ada teks "Struk sedang dicetak". Form Ubah perangkat menyimpan 58/80.
+  - `window.print` diganti penghitung saat uji, karena panel browser aplikasi tidak menampilkan dialog cetak. Tata letak struk dicek dengan memaksa `.kstruk` tampil di layar (tangkapan layar).
+- **Belum bisa dicek:**
+  - Dialog cetak sungguhan dan hasil di printer thermal 58/80 mm (lebar, logo pudar/tidak, potong kertas). Juga `--kiosk-printing` tanpa dialog. Cek di PC toko (WP-12 / WP-13).
+- **[USER] sebelum merge:** jalankan sekali `npx prisma migrate deploy` terhadap Postgres lokal kosong (perintah di laporan WP-07) untuk memastikan Prisma sendiri menerima migrasi baru. Di produksi migrasi jalan otomatis saat container start.
+- **Temuan di luar lingkup:** `view()` sejak awal mengirim `items` apa adanya, termasuk `unitCost` (harga modal), ke kiosk dan ke pelacakan pesanan online publik (`/shop/orders/:number`). Sebaiknya disaring (WP-10 atau WP-12).
+- **Untuk WP berikutnya:**
+  - WP-08: "Cetak ulang struk" cukup memakai `KioskStruk` + `strukData(order)` dan memanggil `window.print()` tanpa cek `sessionStorage`. Respons `GET /kiosk/staff/orders` sebaiknya memakai `view()` supaya nama barang ikut.
+  - Teks "Struk tercetak otomatis setelah lunas" di layar keranjang (seperti kiosk-web) belum ditambahkan; bisa masuk WP-09 (#10).
 
 ---
 

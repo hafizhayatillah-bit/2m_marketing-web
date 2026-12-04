@@ -8,7 +8,7 @@ import { exportCsv } from '@/lib/csv';
 import { useSession } from '@/lib/session';
 import { FormDrawer, Modal, Msg } from '@/components/ui';
 
-interface Dev { id: string; branchId: string; name: string; isActive: boolean; paired: boolean; pairedAt: string | null; lastSeenAt: string | null; codePending: boolean }
+interface Dev { id: string; branchId: string; name: string; paperMm?: number; isActive: boolean; paired: boolean; pairedAt: string | null; lastSeenAt: string | null; codePending: boolean }
 interface Code { id: string; name: string; code: string; expiresAt: string }
 const ago = (s: string | null) => { if (!s) return 'Belum pernah'; const m = Math.round((Date.now() - new Date(s).getTime()) / 60000); return m < 1 ? 'Baru saja' : m < 60 ? `${m} menit lalu` : m < 1440 ? `${Math.round(m / 60)} jam lalu` : `${Math.round(m / 1440)} hari lalu`; };
 
@@ -37,7 +37,7 @@ export default function KioskPage() {
           <tbody>
             {pg.rows.map((d) => { const on = !!d.lastSeenAt && Date.now() - new Date(d.lastSeenAt).getTime() < 120_000; return (
               <tr key={d.id}>
-                <td><b>{d.name}</b><br /><span className="hint">KD-{d.id.slice(-4).toUpperCase()}</span></td><td>{bn(d.branchId)}</td>
+                <td><b>{d.name}</b><br /><span className="hint">KD-{d.id.slice(-4).toUpperCase()} · struk {d.paperMm ?? 58} mm</span></td><td>{bn(d.branchId)}</td>
                 <td>{d.paired ? <span className="hint">Terpasang{d.pairedAt ? ` ${new Date(d.pairedAt).toLocaleDateString('id-ID')}` : ''}</span> : d.codePending ? <span className="hint">Menunggu pairing</span> : <span className="hint">Belum ada kode</span>}</td>
                 <td>{ago(d.lastSeenAt)}</td>
                 <td>{!d.isActive ? <span className="pill st-red">Nonaktif</span> : on ? <span className="pill st-on">Online</span> : <span className="pill st-off">Offline</span>}</td>
@@ -50,9 +50,9 @@ export default function KioskPage() {
       </div>{pg.bar}</div>
       {form && (
         <FormDrawer title={form.d ? 'Ubah perangkat' : 'Tambah perangkat kiosk'} saveLabel={form.d ? 'Simpan' : 'Buat kode pairing'} onClose={() => setForm(null)}
-          initial={{ name: form.d?.name ?? '', branchId: form.d?.branchId ?? me.branches[0]?.id ?? '' }}
-          fields={[{ key: 'name', label: 'Nama perangkat', required: true }, { key: 'branchId', label: 'Cabang', type: 'select', options: me.branches.map((b) => ({ value: b.id, label: bn(b.id) })) }]}
-          onSave={async (v) => { if (form.d) { await api(`/commerce/devices/${form.d.id}/rename`, { method: 'POST', json: { name: v.name, branchId: v.branchId } }); setMsg({ t: 'Perangkat diperbarui', ok: true }); } else { setCode(await api<Code>('/commerce/devices', { method: 'POST', json: { name: v.name, branchId: v.branchId } })); } void load(); }} />
+          initial={{ name: form.d?.name ?? '', branchId: form.d?.branchId ?? me.branches[0]?.id ?? '', paperMm: String(form.d?.paperMm ?? 58) }}
+          fields={[{ key: 'name', label: 'Nama perangkat', required: true }, { key: 'branchId', label: 'Cabang', type: 'select', options: me.branches.map((b) => ({ value: b.id, label: bn(b.id) })) }, { key: 'paperMm', label: 'Lebar kertas struk', type: 'select', options: [{ value: '58', label: '58 mm' }, { value: '80', label: '80 mm' }] }]}
+          onSave={async (v) => { if (form.d) { await api(`/commerce/devices/${form.d.id}/rename`, { method: 'POST', json: { name: v.name, branchId: v.branchId, paperMm: Number(v.paperMm) } }); setMsg({ t: 'Perangkat diperbarui', ok: true }); } else { const c = await api<Code>('/commerce/devices', { method: 'POST', json: { name: v.name, branchId: v.branchId } }); if (v.paperMm === '80') await api(`/commerce/devices/${c.id}/rename`, { method: 'POST', json: { paperMm: 80 } }); setCode(c); } void load(); }} />
       )}
       {ask && (
         <Modal title={ask.kind === 'code' ? `Buat kode pairing baru untuk ${ask.d.name}?` : `Hapus ${ask.d.name}?`} onClose={() => setAsk(null)}

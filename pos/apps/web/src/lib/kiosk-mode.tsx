@@ -7,6 +7,12 @@ export interface KioskMode {
   swalayan: boolean;
   branchName: string;
   storeName: string;
+  /** Cetak struk otomatis setelah lunas (WP-07). */
+  cetakStruk: boolean;
+  /** Lebar kertas printer thermal perangkat ini. */
+  paperMm: 58 | 80;
+  branchAddress: string;
+  branchPhone: string;
 }
 export type KioskModeState = KioskMode & {
   /** `server` = baru dibaca dari API; `cache` = dari localStorage (offline/gagal); `pairing` = dari respons pairing. */
@@ -20,12 +26,26 @@ export function readKioskConfig(): KioskMode | null {
   try {
     const raw = localStorage.getItem(KIOSK_CONFIG_KEY);
     if (!raw) return null;
-    const v = JSON.parse(raw) as Partial<KioskMode>;
-    return { swalayan: v.swalayan === true, branchName: String(v.branchName ?? ''), storeName: String(v.storeName ?? '2M Sembako') };
+    return toKioskMode(JSON.parse(raw) as Partial<KioskMode>);
   } catch { return null; }
 }
+/** Normalisasi respons API / cadangan. Field yang belum ada (cadangan lama) diberi bawaan; `cetakStruk` ikut `swalayan`. */
+type KioskModeInput = Partial<Omit<KioskMode, 'paperMm'>> & { paperMm?: number };
+export function toKioskMode(v: KioskModeInput, fb: KioskModeInput = {}): KioskMode {
+  const swalayan = (v.swalayan ?? fb.swalayan) === true;
+  const cetak = v.cetakStruk ?? fb.cetakStruk;
+  return {
+    swalayan,
+    branchName: String(v.branchName ?? fb.branchName ?? ''),
+    storeName: String(v.storeName ?? fb.storeName ?? '2M Sembako'),
+    cetakStruk: typeof cetak === 'boolean' ? cetak : swalayan,
+    paperMm: Number(v.paperMm ?? fb.paperMm) === 80 ? 80 : 58,
+    branchAddress: String(v.branchAddress ?? fb.branchAddress ?? ''),
+    branchPhone: String(v.branchPhone ?? fb.branchPhone ?? ''),
+  };
+}
 export function saveKioskConfig(m: KioskMode) {
-  try { localStorage.setItem(KIOSK_CONFIG_KEY, JSON.stringify({ swalayan: m.swalayan, branchName: m.branchName, storeName: m.storeName })); } catch { /* penyimpanan penuh/diblokir */ }
+  try { localStorage.setItem(KIOSK_CONFIG_KEY, JSON.stringify(toKioskMode(m))); } catch { /* penyimpanan penuh/diblokir */ }
 }
 export function clearKioskConfig() {
   try { localStorage.removeItem(KIOSK_CONFIG_KEY); } catch { /* abaikan */ }
@@ -55,8 +75,7 @@ export function KioskModeProvider({ token, initial, onUnauthorized, children }: 
         const res = await fetch('/api/kiosk/config', { headers: { 'x-kiosk-token': token }, cache: 'no-store' });
         if (res.status === 401) { if (!off) onUnauthorized(); return; }
         if (!res.ok) return; // tetap pakai cadangan
-        const b = (await res.json()) as Partial<KioskMode>;
-        const next: KioskMode = { swalayan: b.swalayan === true, branchName: String(b.branchName ?? initial.branchName), storeName: String(b.storeName ?? initial.storeName) };
+        const next = toKioskMode((await res.json()) as Partial<KioskMode>, initial);
         saveKioskConfig(next);
         if (!off) setMode({ ...next, source: 'server' });
       } catch { /* offline: tetap pakai cadangan */ }

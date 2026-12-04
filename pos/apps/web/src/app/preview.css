@@ -609,3 +609,8 @@ html[data-skin="permen"].dark .kfoot{background:#12152A!important;color:var(--in
 
 /* Form tambah/ubah lebar (mis. Master Barang dengan tabel harga): tampil penuh tinggi & lebih lebar */
 .drawer.wide{width:min(1180px,100%)}
+
+/* Struk kiosk (WP-07, components/kiosk-struk.tsx): tidak terlihat di layar, hanya saat dicetak. */
+.kstruk{display:none}
+.kstruk .th{font:11px/1.35 monospace;padding:3mm;color:#000}.kstruk .r{text-align:right}.kstruk .c{text-align:center}.kstruk hr{border:0;border-top:1px dashed #000;margin:4px 0}.kstruk img{filter:grayscale(1)}
+@media print{body.kstruk-cetak>*:not(.kstruk){display:none!important}body.kstruk-cetak{background:#fff!important;margin:0}body.kstruk-cetak .kstruk{display:block}}

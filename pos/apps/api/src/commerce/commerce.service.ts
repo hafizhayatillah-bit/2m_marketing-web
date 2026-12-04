@@ -8,7 +8,7 @@ import { roundUp100, unitPriceFor, withBranchPrice } from '../master/pricing';
 import { invoiceNo, subtotalOf, totalWithRounding } from '../sales/sales-rules';
 import { canOrder, deliveryFee, hashCode, needsRefund, newPairCode, nearestBranch, pairAttempt, type OrderStatus, type PairLock, type PayState } from './commerce-rules';
 import { PaymentFactory } from './payment.provider';
-import { storeFor, type StoreCfg } from './store-rules';
+import { paperMmOf, storeFor, type StoreCfg } from './store-rules';
 import { DEFAULT_LOCK_TTL_MIN } from '../stock/stock-rules';
 
 export interface OrderInput {
@@ -100,7 +100,7 @@ export class CommerceService {
   async listDevices(user: AccessUser, branchId?: string) {
     if (branchId) this.guardBranch(user, branchId);
     const rows = await this.prisma.kioskDevice.findMany({ where: branchId ? { branchId } : {}, orderBy: { createdAt: 'desc' } });
-    return rows.filter((d) => canAccessBranch(user, d.branchId)).map((d) => ({ id: d.id, branchId: d.branchId, name: d.name, isActive: d.isActive, paired: !!d.tokenHash, pairedAt: d.pairedAt, lastSeenAt: d.lastSeenAt, codePending: !!d.pairCodeHash && !!d.pairExpiresAt && d.pairExpiresAt > new Date() }));
+    return rows.filter((d) => canAccessBranch(user, d.branchId)).map((d) => ({ id: d.id, branchId: d.branchId, name: d.name, paperMm: paperMmOf(d.paperMm), isActive: d.isActive, paired: !!d.tokenHash, pairedAt: d.pairedAt, lastSeenAt: d.lastSeenAt, codePending: !!d.pairCodeHash && !!d.pairExpiresAt && d.pairExpiresAt > new Date() }));
   }
 
   async createDevice(user: AccessUser, branchId: string, name: string) {
@@ -152,18 +152,24 @@ export class CommerceService {
     if (n.count === 0) throw new BadRequestException('Kode sudah dipakai');
     const branch = await this.prisma.branch.findUniqueOrThrow({ where: { id: dev.branchId } });
     const { store } = await this.settings(branch.id);
-    return { token, deviceId: dev.id, deviceName: dev.name, branchId: branch.id, branchName: branch.name, swalayan: store.swalayan };
+    return { token, deviceId: dev.id, deviceName: dev.name, branchId: branch.id, branchName: branch.name, swalayan: store.swalayan, cetakStruk: store.cetakStrukKiosk, paperMm: paperMmOf(dev.paperMm) };
   }
 
-  /** Mode kiosk untuk perangkat ini. Dibaca kiosk setiap dibuka, jadi perubahan sakelar tidak butuh pairing ulang. */
+  /**
+   * Mode kiosk untuk perangkat ini. Dibaca kiosk setiap dibuka, jadi perubahan sakelar tidak butuh pairing ulang.
+   * `cetakStruk` + `paperMm` + alamat/telepon cabang dipakai struk kiosk (WP-07).
+   */
   async kioskConfig(token: string | undefined) {
     const dev = await this.deviceFromToken(token);
     const [branch, { store }, app] = await Promise.all([
-      this.prisma.branch.findUniqueOrThrow({ where: { id: dev.branchId }, select: { name: true } }),
+      this.prisma.branch.findUniqueOrThrow({ where: { id: dev.branchId }, select: { name: true, address: true, phone: true } }),
       this.settings(dev.branchId),
       this.prisma.setting.findUnique({ where: { key: 'app_name' } }),
     ]);
-    return { swalayan: store.swalayan, branchName: branch.name, storeName: typeof app?.value === 'string' && app.value ? app.value : '2M Sembako' };
+    return {
+      swalayan: store.swalayan, branchName: branch.name, storeName: typeof app?.value === 'string' && app.value ? app.value : '2M Sembako',
+      cetakStruk: store.cetakStrukKiosk, paperMm: paperMmOf(dev.paperMm), branchAddress: branch.address ?? '', branchPhone: branch.phone ?? '',
+    };
   }
 
   /** Sinyal hidup kiosk. `deviceFromToken` sudah memperbarui `lastSeenAt` (paling sering tiap 30 detik). */
@@ -265,10 +271,15 @@ export class CommerceService {
   async view(id: string) {
     const o = await this.prisma.order.findUniqueOrThrow({ where: { id } });
     const p = o.paymentRef ? await this.prisma.payment.findUnique({ where: { orderRef: o.paymentRef } }) : null;
+    // Nama barang untuk struk kiosk (WP-07): `items` hanya menyimpan productId.
+    const raw = (Array.isArray(o.items) ? o.items : []) as { productId?: string }[];
+    const ids = [...new Set(raw.map((l) => l.productId).filter((x): x is string => typeof x === 'string'))];
+    const names = new Map(ids.length ? (await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((x) => [x.id, x.name]) : []);
+    const items = raw.map((l) => ({ ...l, name: (l.productId && names.get(l.productId)) || 'Barang' }));
     return {
       number: o.number, status: o.status, channel: o.channel, total: o.total, subtotal: o.subtotal, deliveryFee: o.deliveryFee, fulfilment: o.fulfilment,
-      items: o.items, expiresAt: o.expiresAt, createdAt: o.createdAt, note: o.note,
-      payment: p ? { provider: p.provider, status: p.status, qrUrl: p.qrUrl, qrString: p.qrString, expiresAt: p.expiresAt } : null,
+      items, expiresAt: o.expiresAt, createdAt: o.createdAt, note: o.note,
+      payment: p ? { provider: p.provider, status: p.status, qrUrl: p.qrUrl, qrString: p.qrString, expiresAt: p.expiresAt, paidAt: p.paidAt } : null,
     };
   }
 
@@ -419,12 +430,12 @@ export class CommerceService {
     await this.prisma.kioskDevice.delete({ where: { id } });
     return { ok: true };
   }
-  async renameDevice(user: AccessUser, id: string, b: { name?: string; branchId?: string }) {
+  async renameDevice(user: AccessUser, id: string, b: { name?: string; branchId?: string; paperMm?: number }) {
     const d = await this.prisma.kioskDevice.findUnique({ where: { id } });
     if (!d) throw new NotFoundException('Perangkat tidak ditemukan');
     this.guardBranch(user, d.branchId);
     if (b.branchId) this.guardBranch(user, b.branchId);
-    return this.prisma.kioskDevice.update({ where: { id }, data: { ...(b.name ? { name: b.name } : {}), ...(b.branchId ? { branchId: b.branchId } : {}) } });
+    return this.prisma.kioskDevice.update({ where: { id }, data: { ...(b.name ? { name: b.name } : {}), ...(b.branchId ? { branchId: b.branchId } : {}), ...(b.paperMm !== undefined ? { paperMm: paperMmOf(b.paperMm) } : {}) } });
   }
 
   async moveOrder(user: AccessUser, id: string, to: OrderStatus, note?: string) {
