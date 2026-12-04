@@ -9,6 +9,9 @@ import { byDay, changePct, lowMargin, summarize, type SaleLite } from './profit-
 const toLite = (s: { customerId: string | null; tier: string; createdAt: Date; discount: number; status: string; lines: { qty: number; unitPrice: number; unitCost: number; returnedQty: number }[] }): SaleLite =>
   ({ tier: s.tier as SaleLite['tier'], createdAt: s.createdAt, discount: s.discount, status: s.status as SaleLite['status'], lines: s.lines });
 
+// WP-12: laporan berisi modal/laba. Menu Laporan memang hanya untuk Superadmin + Kepala Cabang, tapi sebelumnya API-nya
+// hanya memeriksa cabang, sehingga Kasir bisa memanggilnya langsung. Rute yang lebih ketat (adjustments) tetap menimpa ini.
+@Roles('SUPERADMIN', 'KEPALA_CABANG')
 @Controller('reports')
 export class ReportsController {
   constructor(private readonly prisma: PrismaService) {}

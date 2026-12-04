@@ -18,12 +18,18 @@ const batchSchema = z.object({ branchId: z.string().min(1), note: z.string().max
 const mmSchema = z.object({ branchId: z.string().min(1), productId: z.string().min(1), min: z.number().int().min(0), max: z.number().int().min(0) }).refine((v) => v.max === 0 || v.max >= v.min, 'Maksimum harus ≥ minimum');
 const relSchema = z.object({ group: z.string().min(3).max(120), reason: z.string().trim().min(1, 'Alasan wajib diisi').max(200) });
 
+/**
+ * WP-12: rute baca stok (berisi `modal`) hanya untuk Superadmin + Kepala Cabang, sama dengan menu Stok Cabang.
+ * Tidak dipasang di level class karena Kasir tetap butuh `reserve` (izin `transactions.sell`) untuk berjualan.
+ */
+const ViewStock = () => Roles('SUPERADMIN', 'KEPALA_CABANG');
+
 @Controller('stock')
 export class StockController {
   constructor(private readonly stock: StockService, private readonly audit: AuditService, private readonly prisma: PrismaService, private readonly snap: StockSnapshotService) {}
 
   // ---- Histori stok harian (kunci nilai stok setiap cutoff) ----
-  @Get('snapshots/dates') async snapDates(@CurrentUser() u: SessionUser, @Query('branchId') branchId: string) {
+  @ViewStock() @Get('snapshots/dates') async snapDates(@CurrentUser() u: SessionUser, @Query('branchId') branchId: string) {
     const ids = await this.stock.scope(u, branchId);
     const all = await this.prisma.stockSnapshot.findMany({ where: { branchId: { in: ids } }, select: { date: true, lockedAt: true, auto: true }, orderBy: { date: 'desc' }, take: 4000 });
     const rows = [...new Map(all.map((r) => [r.date, r])).values()].slice(0, 400);
@@ -34,7 +40,7 @@ export class StockController {
    * aktif, atau server mati saat cutoff) → direkonstruksi dari mutasi stok: saldo terakhir sebelum cutoff, modal dari
    * riwayat perubahan modal (URM). Tertahan tidak bisa direkonstruksi sehingga 0.
    */
-  @Get('at') async stockAt(@CurrentUser() u: SessionUser, @Query('branchId') branchId: string, @Query('date') date: string) {
+  @ViewStock() @Get('at') async stockAt(@CurrentUser() u: SessionUser, @Query('branchId') branchId: string, @Query('date') date: string) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('Tanggal tidak valid');
     if (date > wib().date) throw new BadRequestException('Tanggal belum terjadi');
     const ids = await this.stock.scope(u, branchId);
@@ -68,7 +74,7 @@ export class StockController {
     return { source: 'rekonstruksi', lockedAt: at, rows };
   }
 
-  @Get('snapshots') async snapOne(@CurrentUser() u: SessionUser, @Query('branchId') branchId: string, @Query('date') date: string) {
+  @ViewStock() @Get('snapshots') async snapOne(@CurrentUser() u: SessionUser, @Query('branchId') branchId: string, @Query('date') date: string) {
     this.stock.assertBranch(u, branchId);
     const s = await this.prisma.stockSnapshot.findUnique({ where: { date_branchId: { date, branchId } } });
     if (!s) throw new BadRequestException(`Belum ada kunci stok untuk ${date}`);
@@ -95,7 +101,7 @@ export class StockController {
     return this.prisma.stockBalance.upsert({ where: { branchId_productId: { branchId: b.branchId, productId: b.productId } }, create: { branchId: b.branchId, productId: b.productId, minLevel: b.min, maxLevel: b.max }, update: { minLevel: b.min, maxLevel: b.max } });
   }
   /** Rata-rata jual harian 30 hari (satuan dasar) untuk saran min/max. */
-  @Get('avg-daily') async avgDaily(@CurrentUser() u: SessionUser, @Query('branchId') branchId: string, @Query('productId') productId: string) {
+  @ViewStock() @Get('avg-daily') async avgDaily(@CurrentUser() u: SessionUser, @Query('branchId') branchId: string, @Query('productId') productId: string) {
     this.stock.assertBranch(u, branchId);
     const since = new Date(Date.now() - 30 * 86_400_000);
     const r = await this.prisma.stockMovement.aggregate({ where: { branchId, productId, type: 'PENJUALAN', createdAt: { gte: since } }, _sum: { qty: true } });
@@ -104,7 +110,7 @@ export class StockController {
   }
 
   /** Stok Tertahan: kunci stok dari Kasir (draft), Kiosk & E-commerce, dikelompokkan per checkout. */
-  @Get('reservations') async reservations(@CurrentUser() u: SessionUser, @Query('branchId') branchId?: string, @Query('all') all?: string) {
+  @ViewStock() @Get('reservations') async reservations(@CurrentUser() u: SessionUser, @Query('branchId') branchId?: string, @Query('all') all?: string) {
     const ids = branchId ? [branchId] : u.allBranches ? undefined : u.branchIds;
     if (branchId) this.stock.assertBranch(u, branchId);
     const rows = await this.prisma.stockReservation.findMany({ where: { ...(ids ? { branchId: { in: ids } } : {}), ...(all === '1' ? {} : { status: 'HELD' }) }, orderBy: { createdAt: 'desc' }, take: 500 });
@@ -142,10 +148,10 @@ export class StockController {
     return { ok: true };
   }
 
-  @Get() async list(@CurrentUser() u: SessionUser, @Query('branchId') branchId: string, @Query('q') q?: string) {
+  @ViewStock() @Get() async list(@CurrentUser() u: SessionUser, @Query('branchId') branchId: string, @Query('q') q?: string) {
     return this.stock.listMany(await this.stock.scope(u, branchId), q);
   }
-  @Get('history') async history(@CurrentUser() u: SessionUser, @Query('branchId') branchId: string, @Query('productId') productId?: string) {
+  @ViewStock() @Get('history') async history(@CurrentUser() u: SessionUser, @Query('branchId') branchId: string, @Query('productId') productId?: string) {
     const ids = await this.stock.scope(u, branchId);
     return this.stock.history(ids.length === 1 ? ids[0]! : ids, productId);
   }
