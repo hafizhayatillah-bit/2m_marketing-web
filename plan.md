@@ -257,6 +257,10 @@ Rute di Caddy:
 - Koneksi database: website maks 7 + POS maks 4 = 11 per container. Saat deploy, Render sempat menjalankan container lama dan baru bersamaan (±22). Cek Pool Size Session Pooler di Supabase; kalau kurang, kecilkan pool website atau POS.
 - Deploy website dan API POS jadi satu. Perubahan di `pos/apps/api/**` me-restart website juga, dan sebaliknya. Static site POS di-deploy terpisah.
 - **Status 4 Des 2026: repo dan uji lokal selesai (🟨). Belum: langkah [USER] 10 (SQL Supabase), 14 (deploy), 16 (login + ganti password).** Ubah ke ✅ setelah deploy lolos dan URL/memori dicatat di bawah.
+- **Deploy 4 Des (produksi):**
+  - SQL role (langkah 10) selesai: 13 tabel website milik `web_app`, schema `pos` milik `pos_app`. Website sudah pindah ke `web_app` (masih runtime Python) dan normal: `/health/db`, API publik, dan admin website OK. Env `POS_*` sudah diisi.
+  - Deploy Docker pertama **gagal** saat start: `setpriv: apply bounding set: Operation not permitted` (kode 127). Container Render tidak punya `CAP_SETPCAP`, sedangkan Docker lokal punya. Render tetap memakai deploy lama.
+  - Perbaikan (branch `wp-03-perbaiki-setpriv`): `--bounding-set=-all` hanya dipakai kalau diizinkan. Diuji lokal dengan `--cap-drop SETPCAP`: migrasi + seed lolos; FastAPI/NestJS/Caddy jalan sebagai `web`/`pos`/`caddy` dengan CapEff 0 dan NoNewPrivs 1; FastAPI tanpa env `POS_*` (DB `web_app`), NestJS DB `pos_app`; user `web` tidak bisa membuka `/srv/pos`; `/pos-api/auth/me` tanpa login 401. `docker/uji-lokal.sh` sekarang selalu menjalankan container tanpa `CAP_SETPCAP`.
 - **Yang dibuat:**
   - `Dockerfile` root + `docker/entrypoint.sh` + `docker/Caddyfile` + `.dockerignore` + `.gitattributes` (skrip container tetap LF).
   - Ekspor statis web POS (lihat `pos/ASAL.md`).

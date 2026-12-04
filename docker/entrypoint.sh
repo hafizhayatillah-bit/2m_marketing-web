@@ -28,6 +28,17 @@ if [[ ${#POS_ENV[@]} -eq 0 ]]; then
   log "PERINGATAN: tidak ada env POS_*; API POS kemungkinan gagal start."
 fi
 
+# Membuang bounding set capability butuh CAP_SETPCAP. Render tidak memberikannya ke container
+# ("setpriv: apply bounding set: Operation not permitted"), jadi dipakai hanya kalau diizinkan.
+# Tanpa itu tetap aman: setelah pindah ke user non-root semua capability efektif hilang, dan
+# --no-new-privs mencegah naik hak lewat program setuid.
+DROP_BOUNDING=()
+if setpriv --bounding-set=-all -- true 2>/dev/null; then
+  DROP_BOUNDING=(--bounding-set=-all)
+else
+  log "Info: bounding set capability tidak bisa dibuang di lingkungan ini (tanpa CAP_SETPCAP); dilewati."
+fi
+
 clear_env() {
   local n
   while IFS= read -r n; do unset "$n" 2>/dev/null || true; done < <(compgen -e)
@@ -43,7 +54,7 @@ as_web() {
   local kv; for kv in "${WEB_ENV[@]}"; do export "$kv"; done
   export PATH="/opt/venv/bin:$BASE_PATH" HOME=/srv/web PYTHONUNBUFFERED=1
   cd /srv/web
-  exec setpriv --reuid=web --regid=web --init-groups --no-new-privs --bounding-set=-all -- "$@"
+  exec setpriv --reuid=web --regid=web --init-groups --no-new-privs "${DROP_BOUNDING[@]}" -- "$@"
 }
 
 as_pos() {
@@ -53,14 +64,14 @@ as_pos() {
   export PATH="/srv/pos/node_modules/.bin:$BASE_PATH" HOME=/srv/pos
   export NODE_ENV="$node_env" PORT=4000 HOST=127.0.0.1
   cd /srv/pos/apps/api
-  exec setpriv --reuid=pos --regid=pos --init-groups --no-new-privs --bounding-set=-all -- "$@"
+  exec setpriv --reuid=pos --regid=pos --init-groups --no-new-privs "${DROP_BOUNDING[@]}" -- "$@"
 }
 
 as_caddy() {
   local port="$PORT"
   clear_env
   export PATH="$BASE_PATH" PORT="$port" HOME=/tmp XDG_DATA_HOME=/tmp/caddy XDG_CONFIG_HOME=/tmp/caddy
-  exec setpriv --reuid=caddy --regid=caddy --init-groups --no-new-privs --bounding-set=-all -- "$@"
+  exec setpriv --reuid=caddy --regid=caddy --init-groups --no-new-privs "${DROP_BOUNDING[@]}" -- "$@"
 }
 
 # 2. Migrasi sebelum start. Gagal = container berhenti, Render mempertahankan deploy lama.
