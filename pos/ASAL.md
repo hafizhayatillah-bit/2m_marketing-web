@@ -79,6 +79,9 @@ Setiap perubahan kita di `pos/` dicatat singkat di bagian "Perubahan kita" di ba
   - Baru `apps/api/src/public/public-products.module.ts` (`PublicProductsModule`, didaftarkan di `app.module.ts`): `GET /api/public/products`, `@Public()`, batas laju 60/menit, `Cache-Control: public, max-age=300`. Controller sendiri, **bukan** di `ShopController`, jadi tidak ikut `shop_enabled`.
   - Isi: produk `isActive` saja, `[{ code, name, description, image_url, category }]`, urut kategori lalu nama. `category` = nama kategori induk (cadangan: sub kategori, lalu "Lainnya"). `image_url` = `/api/img/product/<id>?v=<updatedAt>` (sama dengan katalog kiosk, lewat `productImages()`), atau `null`. Kolom diambil dengan `select` eksplisit: tanpa harga, modal, stok, barcode, satuan, atau data cabang.
   - Tes: `apps/api/test/public-products.test.ts`.
+- WP-12: **perbaikan dari uji end-to-end di produksi**. Tanpa migrasi.
+  - `commerce.service.ts` `shape()` (dipakai `view()`/`viewMany()`): `items` dikirim dengan daftar field eksplisit (`productId`, `unitName`, `conversion`, `qty`, `unitPrice`, `name`). Sebelumnya `...l` ikut mengirim `unitCost` (harga modal) ke kiosk, panel staf kiosk, dan pelacakan pesanan publik. Kode asli manager juga begitu. Tes: `apps/api/test/order-view.test.ts`.
+  - `transaksi/pesanan/page.tsx`: tombol "Konfirmasi bayar" juga untuk pesanan `KIOSK` (sebelumnya hanya `ONLINE`, bawaan manager), dengan `window.confirm` berisi nomor + nominal. Tanpa ini, pesanan kiosk bayar manual di cabang mode petugas tidak bisa dilunasi dari mana pun (panel PIN staf WP-08 hanya untuk swalayan). API `confirm-payment` tidak diubah (Superadmin/Kepala Cabang, cek akses cabang, hanya mode manual).
 
 ## Rujukan: `render.yaml` POS lama (untuk WP-03)
 - Database `2m-sembako-db` (free, singapore) -> **tidak dipakai**, kita pakai Supabase.

@@ -37,8 +37,8 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 08 | Panel PIN staf di kiosk (#4) + lepas pairing pakai PIN (#11) | 04 | Opus 5.5 | high | ✅ |
 | 09 | UX kiosk semua cabang (#6, #7, #8, #10, #12) | 01 | Sonnet 5.5 | high | ✅ |
 | 10 | Matikan toko online bawaan POS | 04 | Sonnet 5.5 | high | ✅ |
-| 11 | Website membaca produk dari POS | 03, 10 | Opus 5.5 | high | 🟨 |
-| 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | high | ⬜ |
+| 11 | Website membaca produk dari POS | 03, 10 | Opus 5.5 | high | ✅ |
+| 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | high | 🟨 |
 | 13 | Peralihan Jatibening Baru (runbook + hari H) | 12 | Sonnet 5.5 | medium | ⬜ |
 | 14 | Pensiunkan kiosk-web, admin-pos-web, kode FastAPI kasir | 13 | Opus 5.5 | medium | ⬜ |
 | 15 | Revisi dokumen blueprint & README | 14 | Sonnet 5.5 | medium | ⬜ |
@@ -709,6 +709,7 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
   - WP-12: tambahkan ke checklist: foto produk tampil di `/product` dan beranda (header CORP), `/pos-api/public/products` tetap 200 walau `shop_enabled` mati, dan website tetap jalan saat proses NestJS mati.
   - WP-14: hapus `admin_products.py`, `app/templates/admin/product/`, `app/services/product_images.py` (cek pemakaian di `admin_pos.py` dulu), tabel `products`, serta menu "Products" di `admin/base.html`.
   - Saran (di luar lingkup): kalau nanti online shopping sendiri ada di domain lain dan butuh foto POS, longgarkan CORP khusus rute `/api/img/product/*` ke `cross-origin`.
+- **Dicek di produksi saat WP-12 (4 Des, ✅):** `/pos-api/public/products` 200 tanpa harga; `https://2msembako.id/product` menampilkan produk POS per kategori beserta foto (`/pos-api/img/...`, same-origin, CORP tidak menghalangi). Produk unggulan belum dipilih ulang (admin website, tugas user).
 
 ---
 
@@ -741,6 +742,46 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 5. Matikan lagi sakelar swalayan di cabang Pusat dan hapus data uji (atau tandai).
 
 **Selesai jika:** semua checklist ✅ atau punya catatan yang disetujui user.
+
+**Catatan**
+- **Sebagian 4 Des 2026 (🟨).** Branch `wp-12-uji-e2e`. Diuji di produksi (deploy `a7ea95c`, live ±12.37 UTC) lewat browser di aplikasi Claude dengan sesi Superadmin user. Langkah yang butuh password/PIN belum dikerjakan (Claude tidak boleh mengetik password/PIN): lihat "Belum dicek".
+- **Data uji di produksi** (semua bernama/berawalan UJI, hapus di langkah 5):
+  - Toko online bawaan **ditutup** (`shop_enabled` false lewat Global Settings, permanen sesuai WP-10).
+  - Sakelar **swalayan Pusat nyala sementara** (cetak struk ikut nyala).
+  - Master: kategori + sub kategori "Uji Coba" (101 / 10101), satuan **Pcs** (dibiarkan, dipakai data asli).
+  - Produk 10101PCS001 UJI Gula Pasir 1kg (foto dummy), 10101PCS002 UJI Minyak Goreng 1L, 10101PCS003 UJI Teh Kotak 250ml. Stok Pusat lewat opname OPN-202612-001 (20/20/50).
+  - Shift kasir Pusat terminal 1 (dibuka + ditutup), INV-8345008-20261204-0001 (tunai Rp40.000) dan -0002 (QRIS Rp18.500).
+  - Perangkat kiosk "UJI Kiosk Pusat" (KD-LXQD), pesanan K26120466420 (dibiarkan kedaluwarsa).
+- **Checklist:**
+  - ⬜ **Login 3 peran:** belum. Akun Kasir/Kepala Cabang uji butuh password dari user. Superadmin → semua cabang ✅.
+  - ✅ **Kasir** (Superadmin, Pusat): buka shift Rp200.000 → tunai 2 Gula + 1 Teh Rp40.000 (kembalian Rp10.000) → QRIS 1 Minyak Rp18.500 (tanpa gambar QRIS: petunjuk "pakai QRIS di meja kasir", tandai diterima) → tutup shift: seharusnya = dihitung Rp240.000, selisih 0. Simpan transaksi ±5–6 detik.
+  - 🟨 **Kiosk mode petugas:** belum diuji di cabang lain (stok uji hanya di Pusat). **Bug ditemukan dan diperbaiki** (lihat bawah): konfirmasi bayar pesanan kiosk dari back office tidak ada.
+  - 🟨 **Kiosk swalayan** (Pusat, panel 630×949): pairing 6 digit ✅, `data-swalayan="ya"` + judul "Belanja sendiri, bayar QRIS" ✅, katalog + foto ✅, keranjang ✅, pesanan dibuat ✅, layar bayar manual (total besar, hitung mundur) ✅ ("QR belum tersedia" karena gambar QRIS statis belum diunggah). Belum: kunci layar/fullscreen, offline + pulih, panel PIN, cetak struk, "Masih belanja?", keypad, cari (perlu PIN atau PC toko). "Batalkan" di layar bayar hanya kembali ke belanja; pesanan tetap menunggu bayar dan stok tetap dikunci sampai kedaluwarsa (desain asli).
+  - ✅ **Status perangkat:** Online ("Baru saja") selama kiosk terbuka; tab kiosk ditutup → **Offline** ("2 menit lalu") setelah lewat batas 2 menit.
+  - ✅ **Website:** `/product` menampilkan 3 produk UJI dari POS (kategori "Uji Coba") dan **foto** lewat `/pos-api/img/product/...` (same-origin, CORP tidak menghalangi). `/api/v1/public/products` tanpa harga. ⬜ Unggulan: admin website pakai HTTP Basic, browser di aplikasi tidak menampilkan dialog login, jadi belum dipilih. ⬜ Website saat NestJS mati: tidak dicoba di produksi (`wait -n` mematikan container → website ikut restart; sudah diuji lokal di WP-11).
+  - ✅ **Toko online mati:** `/pos-api/shop/settings|catalog|nearest` 404, `/pos-api/public/products` tetap 200, `/kiosk/config` tanpa token 401, `twom-pos-web…/toko/` "Belum tersedia". Menu "Toko Online" tidak ada.
+  - ✅ **Stok & laporan:** stok Pusat turun sesuai penjualan kasir (Gula 20→18, Minyak 20→19, Teh 50→49); pesanan kiosk menahan stok (`reserved`). Laporan Laba Pusat: 2 invoice, pendapatan Rp58.500, HPP Rp49.500, laba kotor Rp9.000. ⬜ Transaksi kiosk di laporan: menunggu perbaikan konfirmasi di-deploy.
+  - ✅ **Keamanan (keputusan #11):**
+    - Render Shell: uvicorn uid 999 (`web`), NestJS uid 998 (`pos`), Caddy uid 997. Root di Shell pun **tidak bisa** membaca `/proc/<pid>/environ` proses lain (tanpa `CAP_SYS_PTRACE`). Dibaca sebagai pemiliknya: FastAPI **0** env `POS_`, DB user `web_app.<ref>`; NestJS DB user `pos_app.<ref>`, hanya env POS (awalan sudah dibuang). User `web` membaca environ NestJS → `Permission denied`.
+    - Supabase (`has_*_privilege`): `web_app` tanpa USAGE di schema `pos` dan tanpa SELECT `pos."User"`/`pos."Product"`; `pos_app` tanpa SELECT `public.news`/`public.users`; keduanya bukan superuser/bypassrls.
+    - 202 rute API POS dicoba tanpa login: **188 → 401**, sisanya rute publik yang memang dibuka (login, pair, kiosk staff, health, `public/products`, rute toko). Setelah toko ditutup, rute toko 404.
+    - `2msembako.id/api/auth/me`, `/api/users` → 404 FastAPI; `/pos-api/*` ber-`X-Robots-Tag: noindex`.
+    - Static site: `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `X-Robots-Tag: noindex` di semua path; `/sw.js` `no-cache`. Cookie sesi POS tanpa atribut `Domain` (`httpOnly`, `sameSite=lax`) → hanya host static site.
+  - 🟨 **SEO:** judul + canonical `/`, `/product`, `/about`, `/news`, `/contact` sama dengan WP-03; sitemap 5 URL; `robots.txt` + `Disallow: /pos-api/`. `/news/<id>` tidak bisa dicek (belum ada berita). ⬜ Search Console belum dicek.
+  - ⬜ **Memori & koneksi saat jam ramai:** belum (Render Metrics / Supabase Reports, perlu user).
+- **Bug diperbaiki di WP ini** (lokal, belum di-deploy; rincian di `pos/ASAL.md`):
+  1. **Harga modal bocor** ke kiosk, panel staf, dan pelacakan pesanan publik (`items[].unitCost`), terbukti di produksi (respons `GET /kiosk/orders/K26120466420` berisi `unitCost` 15000/3500). `shape()` sekarang memakai daftar field eksplisit. Tes baru `order-view.test.ts`.
+  2. **Pesanan kiosk bayar manual tidak bisa dilunasi** di cabang mode petugas: tombol back office hanya untuk ONLINE, panel PIN hanya swalayan. Tombol "Konfirmasi bayar" sekarang juga untuk KIOSK, dengan konfirmasi nomor + nominal.
+  - `npm test` 124 lolos, `npm run build -w apps/api`, `npm run typecheck -w apps/web`, `npm run build -w apps/web` (ekspor statis) lolos.
+- **Catatan UX (tidak diperbaiki):** di produksi setiap simpan ±2–6 detik (browser → Render Ohio → Supabase); tampilan sakelar/daftar baru berubah setelah itu, sehingga sakelar mudah ter-klik dua kali (terjadi pada "Toko online bawaan buka"). Saran: tombol/sakelar dinonaktifkan selama menyimpan. Kiosk sekilas menampilkan "Barang tidak ditemukan" sebelum katalog pertama datang (saran: "Memuat…").
+- **Belum dicek (butuh user):**
+  - Akun Kasir + Kepala Cabang uji (Pusat) → login 3 peran; Kepala Cabang hanya Pusat, menu "Kiosk" tanpa "Pengaturan Kiosk & Pembayaran".
+  - Karyawan uji + izin "Konfirmasi bayar kiosk" + PIN → panel PIN di kiosk Pusat, Tandai lunas, cetak struk, lepas pairing pakai PIN.
+  - Gambar QRIS statis asli (kasir + kiosk).
+  - Produk unggulan di admin website (HTTP Basic).
+  - PC toko: layar sentuh, kunci layar/fullscreen, offline + pulih, printer thermal.
+  - Render Metrics (memori) + Supabase connections saat jam ramai; Search Console.
+- **Langkah 5 (bersih-bersih, setelah semua dicek):** matikan swalayan Pusat; arsipkan/hapus 3 produk UJI + kategori "Uji Coba"; hapus perangkat "UJI Kiosk Pusat"; transaksi uji tetap tercatat di laporan (tidak bisa dihapus, hanya void) — sebaiknya di-void supaya laporan bersih.
 
 ---
 
