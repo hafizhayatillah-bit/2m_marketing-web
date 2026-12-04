@@ -5,6 +5,7 @@
     <h2 class="text-2xl font-semibold">Produk Unggulan</h2>
     <a href="/admin/featured-products/create" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">Tambah Produk Unggulan</a>
 </div>
+<p class="mb-4 text-sm text-gray-500">Produk dipilih dari 2m-sembako-pos berdasarkan kode barang. Produk yang tidak ada atau nonaktif di POS tidak tampil di website.</p>
 
 <table class="w-full text-left border-collapse">
     <thead>
@@ -20,8 +21,12 @@
         {% for fp in featured_products %}
         <tr>
             <td class="p-3 border">{{ fp.position }}</td>
-            <td class="p-3 border">{{ fp.product.name }}</td>
-            <td class="p-3 border">{{ "Custom" if fp.image_url else "Fallback ke gambar produk" }}</td>
+            {% set pos_product = pos_products.get(fp.product_code) %}
+            <td class="p-3 border">
+                {% if pos_product %}{{ pos_product.name }}{% else %}<span class="text-red-600">Tidak ada / nonaktif di POS</span>{% endif %}
+                <span class="block text-xs text-gray-500">Kode {{ fp.product_code }}</span>
+            </td>
+            <td class="p-3 border">{{ "Custom" if fp.image_url else "Foto produk di POS" }}</td>
             <td class="p-3 border">{{ "Aktif" if fp.is_active else "Nonaktif" }}</td>
             <td class="p-3 border space-x-2 whitespace-nowrap">
                 <a href="/admin/featured-products/{{ fp.id }}/edit" class="text-blue-600 hover:underline">Edit</a>

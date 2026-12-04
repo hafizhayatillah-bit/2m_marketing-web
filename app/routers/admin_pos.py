@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app import admin_session
 from app.database import get_db
-from app.models import Branch, BranchStock, Expense, FeaturedProduct, Order, OrderItem, Payment, Product, StockMovement
+from app.models import Branch, BranchStock, Expense, Order, OrderItem, Payment, Product, StockMovement
 from app.routers.featured_products import invalidate_featured_products_cache
 from app.services import product_images
 from app.services import kiosk_orders as orders_svc
@@ -405,9 +405,8 @@ def delete_catalog_product(product_id: int, db: Session = Depends(get_db)):
             "PRODUCT_IN_USE",
             "Produk ini sudah dipakai di cabang (stok atau penjualan), jadi tidak bisa dihapus. Nonaktifkan saja.",
         )
-    images = [product.image_url] + list(
-        db.execute(select(FeaturedProduct.image_url).where(FeaturedProduct.product_id == product.id)).scalars()
-    )
+    # Produk unggulan tidak lagi terhubung ke tabel products (WP-11: pakai kode barang POS).
+    images = [product.image_url]
     db.delete(product)
     db.commit()
     invalidate_featured_products_cache()
