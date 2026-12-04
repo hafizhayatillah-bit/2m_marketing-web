@@ -10,7 +10,7 @@ services:
     dockerContext: .
     healthCheckPath: /health
     # Perubahan yang tidak menyentuh container tidak memicu deploy ulang. kiosk-web/ dan admin-pos-web/
-    # SENGAJA tidak diabaikan: dist-nya masih disajikan FastAPI sampai WP-14.
+    # tidak disajikan lagi sejak WP-14, tapi dist-nya masih disalin Dockerfile, jadi belum diabaikan di sini.
     buildFilter:
       ignoredPaths:
         - pos/apps/web/**
@@ -31,6 +31,7 @@ services:
         sync: false
       - key: CLOUDINARY_API_SECRET
         sync: false
+      # --- Kasir lama (kiosk-web, /admin-pos): DINONAKTIFKAN di WP-14, env dibiarkan sampai foldernya dihapus ---
       # --- Kiosk self-service (lihat kiosk-web/README.md) ---
       - key: KIOSK_DEVICE_TOKEN
         sync: false

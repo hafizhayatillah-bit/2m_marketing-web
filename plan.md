@@ -40,7 +40,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 11 | Website membaca produk dari POS | 03, 10 | Opus 5.5 | high | ✅ |
 | 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | high | ✅ |
 | 13 | Peralihan Jatibening Baru (runbook + hari H) | 12 | Sonnet 5.5 | medium | ✅ |
-| 14 | Pensiunkan kiosk-web, admin-pos-web, kode FastAPI kasir | 13 | Opus 5.5 | medium | ⬜ |
+| 14 | Pensiunkan kiosk-web, admin-pos-web, kode FastAPI kasir | 13 | Opus 5.5 | medium | ✅ |
 | 15 | Revisi dokumen blueprint & README | 14 | Sonnet 5.5 | medium | ⬜ |
 
 Status: ⬜ belum · 🟨 sedang / sebagian · ✅ selesai · ⛔ terhambat (lihat catatan di WP).
@@ -849,6 +849,22 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 - `pytest` lolos dan website lokal berjalan normal (beranda, produk, berita, promo, cabang, admin website).
 - `grep -ri "kiosk\|admin_pos\|admin-pos" app/` hanya menyisakan yang memang disengaja.
 - Setelah deploy, website produksi normal.
+
+**Catatan**
+- **Selesai lokal 5 Des 2026 (✅, lingkup "nonaktifkan").** Branch `wp-14-nonaktifkan-kasir-lama`. Tidak ada perubahan di `pos/`, tanpa migrasi, tanpa file dihapus.
+- **Yang diubah:**
+  - `app/main.py`: `kiosk.router` (`/api/v1/kiosk/*`) dan `admin_pos.router` (`/api/v1/admin/*`) tidak didaftarkan lagi; rute penyajian `/kiosk`, `/kiosk/*`, `/admin-pos`, `/admin-pos/*` dibuang. Komentar di atasnya menjelaskan cara menyalakan lagi (kembalikan dari commit WP-14).
+  - `.claude/launch.json`: konfigurasi `kiosk-local`, `admin-pos-local`, `kiosk-static-preview`, `admin-pos-dev`, `kiosk-dev` dihapus (langkah 5).
+  - `Dockerfile` dan `render.yaml`: **hanya komentar** (dist masih disalin, env `KIOSK_*`/`PAYMENT_PROVIDER`/`ADMIN_SESSION_SECRET` dan `buildFilter` tidak diubah).
+  - Tes baru `tests/test_kasir_lama_nonaktif.py`: 14 rute kasir lama → 404, 7 halaman website tanpa DB → 200.
+- **Sengaja dibiarkan** (sisa `grep` di `app/`): `routers/kiosk.py`, `routers/admin_pos.py`, `services/kiosk_orders.py`, `services/stock.py`, `payments/`, `admin_session.py` (file referensi, tidak di-import lagi); `models/kiosk.py` + import di `models/__init__.py` (tabel tetap ada, Alembic butuh metadata); cek "cabang punya data kiosk" di `admin_branches.py` (tabelnya masih ada); komentar di `auth.py`, `rate_limit.py`, `admin_products.py`, `models/product.py`.
+- **Verifikasi:**
+  - `python -m pytest`: 34 lolos (13 lama + 21 baru).
+  - Website lokal (uvicorn + Postgres 17 sementara di Docker, `alembic upgrade head`, kredensial admin uji lokal): `/`, `/product`, `/news`, `/about`, `/contact`, `/robots.txt`, `/sitemap.xml`, `/health/db` → 200; API publik branches/promos/news/products/featured-products → 200; admin website news/promos/branches/featured-products/products + form tambah → 200. `/kiosk`, `/kiosk/`, `/admin-pos`, `/admin-pos/`, `/api/v1/kiosk/catalog`, `/api/v1/admin/auth/me` → 404. Beranda di browser tanpa error console.
+  - **Belum dicek:** website produksi setelah deploy (branch belum di-merge/push).
+- **[USER] setelah merge + deploy:** cek `https://2msembako.id/` dan `/product` normal; `https://2msembako.id/kiosk/` dan `/admin-pos/` → 404.
+- **Nanti, setelah POS terbukti stabil (bukan WP ini):** hapus folder `kiosk-web/`, `admin-pos-web/`, file FastAPI kasir di atas, salinan dist di `Dockerfile`, env kasir lama di `render.yaml` + dashboard Render, migrasi Alembic penghapus tabel (`orders`, `order_items`, `payments`, `stock_movements`, `branch_stock`, `expenses`, `products` + router `admin_products`/`product_images`), lalu dua static site yang disuspend di Render.
+- Perubahan uncommitted lama di `kiosk-web/index.html` dan `kiosk-web/setup/*` tetap tidak di-commit.
 
 ---
 
