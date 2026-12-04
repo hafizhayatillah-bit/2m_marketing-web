@@ -29,7 +29,8 @@ export class FlowController {
   }
 
   // ---- Overview: matriks stok tersedia per cabang ----
-  @Get('overview')
+  // WP-12: sama dengan menu "Overview Produk" (Stok Cabang): Superadmin + Kepala Cabang.
+  @Roles('SUPERADMIN', 'KEPALA_CABANG') @Get('overview')
   async overview(@CurrentUser() u: SessionUser, @Query('q') q?: string) {
     const ids = visibleBranchIds(u);
     const branches = await this.prisma.branch.findMany({ where: { isActive: true, ...(ids ? { id: { in: ids } } : {}) }, select: { id: true, code: true, name: true }, orderBy: { code: 'asc' } });
@@ -57,8 +58,9 @@ export class FlowController {
     this.guard(u, c.branchId);
     const lines = c.lines as { productId: string; system?: number; counted: number | null }[];
     const info = new Map((await this.prisma.product.findMany({ where: { id: { in: lines.map((l) => l.productId) } }, select: { id: true, name: true, code: true, baseUnit: true, barcode: true, units: { select: { conversion: true, costPrice: true, barcode: true } } } })).map((p) => [p.id, p]));
-    // Selisih = hitung fisik − potret sistem saat mulai. Kasir tidak melihat angka sistem (hitung buta).
-    const rows = lines.map((l) => { const p = info.get(l.productId); const modal = p?.units.find((x) => x.conversion === 1)?.costPrice ?? 0; const delta = l.counted === null ? null : l.counted - (l.system ?? 0);
+    // Selisih = hitung fisik − potret sistem saat mulai. Kasir tidak melihat angka sistem (hitung buta), dan sejak WP-12
+    // juga tidak menerima modal.
+    const rows = lines.map((l) => { const p = info.get(l.productId); const modal = u.role === 'KASIR' ? undefined : p?.units.find((x) => x.conversion === 1)?.costPrice ?? 0; const delta = l.counted === null ? null : l.counted - (l.system ?? 0);
       return { productId: l.productId, name: p?.name, code: p?.code, baseUnit: p?.baseUnit, barcodes: [p?.barcode, p?.code, ...(p?.units.map((x) => x.barcode) ?? [])].filter(Boolean), modal, system: u.role === 'KASIR' ? undefined : l.system ?? 0, counted: l.counted, delta: u.role === 'KASIR' ? undefined : delta }; });
     return { ...c, rows };
   }
