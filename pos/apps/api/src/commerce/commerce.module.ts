@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CommerceService } from './commerce.service';
 import { PaymentFactory } from './payment.provider';
 import { canChangeSwalayan, swalayanChanges } from './store-rules';
+import { KioskStaffService } from './kiosk-staff.service';
 
 const id = z.string().min(1);
 const line = z.object({ productId: id, unitName: z.string().min(1), qty: z.number().int().positive().max(9999) });
@@ -50,6 +51,28 @@ export class KioskController {
     return this.c.createOrder({ channel: 'KIOSK', branchId: d.branchId, deviceId: d.id, ...b });
   }
   @Get('orders/:number') async status(@Headers('x-kiosk-token') t: string, @Param('number') n: string) { await this.c.deviceFromToken(t); return this.c.refresh(n); }
+}
+
+const pinBody = z.object({ pin: z.string().regex(/^\d{4,8}$/, 'PIN 4–8 angka') });
+
+/**
+ * Panel staf di kiosk swalayan (WP-08). Header `x-kiosk-token` (perangkat) + `x-kiosk-staff` (sesi 5 menit dari PIN).
+ * `unpair` berlaku di semua cabang: lepas pairing pakai PIN Kepala Cabang / Superadmin.
+ */
+@Public()
+@Controller('kiosk/staff')
+export class KioskStaffController {
+  constructor(private readonly s: KioskStaffService) {}
+  @Throttle({ default: { limit: 20, ttl: 60_000 } }) @Post('login') @HttpCode(200)
+  login(@Headers('x-kiosk-token') t: string, @Body(new ZodPipe(pinBody)) b: z.infer<typeof pinBody>) { return this.s.login(t, b.pin); }
+  @Post('logout') @HttpCode(200) logout(@Headers('x-kiosk-staff') st: string) { return this.s.logout(st); }
+  @Get('orders') orders(@Headers('x-kiosk-token') t: string, @Headers('x-kiosk-staff') st: string) { return this.s.orders(t, st); }
+  @Post('orders/:id/confirm') @HttpCode(200)
+  confirm(@Headers('x-kiosk-token') t: string, @Headers('x-kiosk-staff') st: string, @Param('id') i: string) { return this.s.confirm(t, st, i); }
+  @Post('orders/:id/cancel') @HttpCode(200)
+  cancel(@Headers('x-kiosk-token') t: string, @Headers('x-kiosk-staff') st: string, @Param('id') i: string) { return this.s.cancel(t, st, i); }
+  @Throttle({ default: { limit: 20, ttl: 60_000 } }) @Post('unpair') @HttpCode(200)
+  unpair(@Headers('x-kiosk-token') t: string, @Body(new ZodPipe(pinBody)) b: z.infer<typeof pinBody>) { return this.s.unpair(t, b.pin); }
 }
 
 /** Toko online publik. */
@@ -212,8 +235,8 @@ export class KasirQrisController {
 
 @Module({
   imports: [StockModule],
-  controllers: [KioskController, ShopController, PaymentsController, CommerceAdminController, KasirQrisController],
-  providers: [CommerceService, PaymentFactory],
+  controllers: [KioskController, KioskStaffController, ShopController, PaymentsController, CommerceAdminController, KasirQrisController],
+  providers: [CommerceService, PaymentFactory, KioskStaffService],
 })
 export class CommerceModule implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;

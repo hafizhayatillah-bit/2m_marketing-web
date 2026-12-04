@@ -10,6 +10,7 @@ import { canOrder, deliveryFee, hashCode, needsRefund, newPairCode, nearestBranc
 import { PaymentFactory } from './payment.provider';
 import { paperMmOf, storeFor, type StoreCfg } from './store-rules';
 import { DEFAULT_LOCK_TTL_MIN } from '../stock/stock-rules';
+import type { Order as OrderRow, Payment as PaymentRow } from '../generated/prisma/client';
 
 export interface OrderInput {
   channel: 'KIOSK' | 'ONLINE';
@@ -271,10 +272,26 @@ export class CommerceService {
   async view(id: string) {
     const o = await this.prisma.order.findUniqueOrThrow({ where: { id } });
     const p = o.paymentRef ? await this.prisma.payment.findUnique({ where: { orderRef: o.paymentRef } }) : null;
-    // Nama barang untuk struk kiosk (WP-07): `items` hanya menyimpan productId.
+    return this.shape(o, p, await this.productNames([o]));
+  }
+
+  /** Seperti `view()` untuk banyak pesanan sekaligus (panel staf kiosk, WP-08), ditambah `id` untuk aksi. */
+  async viewMany(rows: OrderRow[]) {
+    if (rows.length === 0) return [];
+    const refs = rows.map((o) => o.paymentRef).filter((x): x is string => !!x);
+    const pays = new Map((await this.prisma.payment.findMany({ where: { orderRef: { in: refs } } })).map((p) => [p.orderRef, p]));
+    const names = await this.productNames(rows);
+    return rows.map((o) => ({ id: o.id, ...this.shape(o, (o.paymentRef && pays.get(o.paymentRef)) || null, names) }));
+  }
+
+  /** Nama barang untuk struk kiosk (WP-07): `items` hanya menyimpan productId. */
+  private async productNames(rows: Pick<OrderRow, 'items'>[]) {
+    const ids = [...new Set(rows.flatMap((o) => ((Array.isArray(o.items) ? o.items : []) as { productId?: string }[]).map((l) => l.productId)).filter((x): x is string => typeof x === 'string'))];
+    return new Map(ids.length ? (await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((x) => [x.id, x.name]) : []);
+  }
+
+  private shape(o: OrderRow, p: PaymentRow | null, names: Map<string, string>) {
     const raw = (Array.isArray(o.items) ? o.items : []) as { productId?: string }[];
-    const ids = [...new Set(raw.map((l) => l.productId).filter((x): x is string => typeof x === 'string'))];
-    const names = new Map(ids.length ? (await this.prisma.product.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((x) => [x.id, x.name]) : []);
     const items = raw.map((l) => ({ ...l, name: (l.productId && names.get(l.productId)) || 'Barang' }));
     return {
       number: o.number, status: o.status, channel: o.channel, total: o.total, subtotal: o.subtotal, deliveryFee: o.deliveryFee, fulfilment: o.fulfilment,

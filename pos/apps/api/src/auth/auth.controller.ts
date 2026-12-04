@@ -13,6 +13,7 @@ import { SESSION_COOKIE } from './session-token';
 import type { SessionUser } from './session-user';
 import { PrismaService } from '../prisma/prisma.service';
 import { ROLE_LABEL } from '../common/roles';
+import { canSetPin, KIOSK_CONFIRM_ACTION, pinScopeOverlap } from '../commerce/kiosk-staff-rules';
 
 type LoginBody = { username: string; password: string };
 type ChangePasswordBody = { currentPassword: string; newPassword: string };
@@ -83,14 +84,18 @@ export class AuthController {
     return { ok: true };
   }
 
-  /** PIN pribadi (Kepala Cabang / Superadmin) untuk menyetujui selisih kas besar. Wajib kata sandi saat ini. */
+  /**
+   * PIN pribadi: Kepala Cabang / Superadmin (selisih kas, panel staf kiosk, lepas pairing kiosk),
+   * dan Kasir yang punya izin Konfirmasi bayar kiosk (WP-08). Wajib kata sandi saat ini.
+   */
   @Post('pin')
   @HttpCode(200)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async setPin(@CurrentUser() user: SessionUser, @Body(new ZodPipe(pinSchema)) b: z.infer<typeof pinSchema>) {
-    if (user.role === 'KASIR') throw new ForbiddenException('PIN hanya untuk Kepala Cabang dan Superadmin');
+    if (!canSetPin(user, await this.kioskRule())) throw new ForbiddenException('PIN untuk Kasir hanya kalau punya izin Konfirmasi bayar kiosk');
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     if (!(await verify(u.passwordHash, b.currentPassword))) throw new BadRequestException('Kata sandi salah');
+    if (b.pin && (await this.pinTaken(user, b.pin))) throw new BadRequestException('PIN ini sudah dipakai karyawan lain. Pilih PIN lain.');
     await this.prisma.user.update({ where: { id: user.id }, data: { pinHash: b.pin ? await hash(b.pin, ARGON2_OPTIONS) : null } });
     return { ok: true, hasPin: !!b.pin };
   }
@@ -98,7 +103,24 @@ export class AuthController {
   @Get('pin')
   async hasPin(@CurrentUser() user: SessionUser) {
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { pinHash: true } });
-    return { hasPin: !!u.pinHash };
+    return { hasPin: !!u.pinHash, canSetPin: canSetPin(user, await this.kioskRule()) };
+  }
+
+  private kioskRule() {
+    return this.prisma.actionPermission.findUnique({ where: { key: KIOSK_CONFIRM_ACTION } });
+  }
+
+  /** PIN sama dengan karyawan lain yang bisa bertemu di kiosk/cabang yang sama → panel staf tidak tahu siapa yang menandai lunas. */
+  private async pinTaken(user: SessionUser, pin: string): Promise<boolean> {
+    const others = await this.prisma.user.findMany({
+      where: { id: { not: user.id }, isActive: true, pinHash: { not: null } },
+      select: { id: true, role: true, allBranches: true, isActive: true, pinHash: true, branches: { select: { branchId: true } } },
+    });
+    for (const o of others) {
+      const access = { id: o.id, role: o.role, allBranches: o.allBranches, isActive: o.isActive, branchIds: o.branches.map((x) => x.branchId) };
+      if (pinScopeOverlap(user, access) && o.pinHash && (await verify(o.pinHash, pin).catch(() => false))) return true;
+    }
+    return false;
   }
 
   /** Riwayat sesi aktif user (ikon monitor di Data User). */
