@@ -24,6 +24,12 @@ Setiap perubahan kita di `pos/` dicatat singkat di bagian "Perubahan kita" di ba
   - `apps/web/Dockerfile`: build ekspor lalu disajikan Caddy (`apps/web/Caddyfile`, `/api/*` diteruskan ke API). Hanya untuk docker-compose/uji lokal. `docker-compose.yml`: build args web dihapus.
   - `apps/api/src/main.ts`: host dari env `HOST` (bawaan tetap `0.0.0.0`); di container Render `127.0.0.1`.
   - `next start` tidak bisa dipakai lagi untuk build produksi lokal; pakai `docker compose up --build` atau sajikan `apps/web/out/` dengan proxy `/api`.
+- WP-04: sakelar **kiosk swalayan** per cabang + `GET /api/kiosk/config`. Tanpa migrasi (disimpan di Setting `shop_store`).
+  - Baru `apps/api/src/commerce/store-rules.ts`: `StoreCfg` dan `DEFAULT_STORE` dipindah ke sini dari `commerce.service.ts` (masih diekspor ulang dari sana), field baru `swalayan` (bawaan `false`, hanya `true` persis yang dianggap nyala), `storeFor()`, `swalayanChanges()`, `canChangeSwalayan()`.
+  - `commerce.service.ts`: `settings()` memakai `storeFor()`; `pair()` juga mengembalikan `swalayan`; baru `kioskConfig(token)` → `{ swalayan, branchName, storeName }` (`storeName` dari setting `app_name`).
+  - `commerce.module.ts`: `GET /kiosk/config` (header `x-kiosk-token`). `PATCH /commerce/store` menolak perubahan `swalayan` dari selain Superadmin (lapis kedua di atas `@Roles('SUPERADMIN')`) dan mencatat audit log `kiosk.swalayan` per cabang (`branchId`, `{ from, to }`).
+  - Web: baru `apps/web/src/lib/kiosk-mode.tsx` (`KioskModeProvider`, `useKioskMode()`, cadangan `localStorage` `kiosk-config`). `kiosk/page.tsx` membungkus layar belanja dengan provider; atribut `data-swalayan` di `.k2`; nama cabang dari config. `admin/toko/page.tsx`: field `swalayan` + sakelar "Kiosk swalayan (tanpa petugas)" (tampil hanya untuk Superadmin); baris sakelar tidak lagi membungkus (`flexWrap: nowrap`).
+  - Tes: `apps/api/test/store.test.ts`.
 
 ## Rujukan: `render.yaml` POS lama (untuk WP-03)
 - Database `2m-sembako-db` (free, singapore) -> **tidak dipakai**, kita pakai Supabase.
