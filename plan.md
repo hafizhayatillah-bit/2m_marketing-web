@@ -26,7 +26,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | WP | Judul | Butuh | Model | Effort | Status |
 |---|---|---|---|---|---|
 | 01 | Impor 2m-sembako-pos ke `pos/` + build & tes lokal | – | Sonnet 5.5 | medium | ✅ |
-| 02 | Database: schema `pos` di Supabase + migrasi Prisma | 01 | Opus 5.5 | high | ⬜ |
+| 02 | Database: schema `pos` di Supabase + migrasi Prisma | 01 | Opus 5.5 | high | ✅ |
 | 03 | Render: tambah service POS di `render.yaml` + deploy | 02 | Sonnet 5.5 | high | ⬜ |
 | 04 | Sakelar swalayan per cabang + `GET /kiosk/config` (#0) | 01 | Opus 5.5 | medium | ⬜ |
 | 05 | Kunci layar (#1) + paket setup PC toko (#5) | 04 | Sonnet 5.5 | high | ⬜ |
@@ -123,6 +123,19 @@ WP-04 sampai WP-10 mengubah file yang sama (`pos/apps/web/src/app/kiosk/page.tsx
 
 **Catatan**
 - Kalau Supabase pooler mode transaction dipakai, Prisma butuh `pgbouncer=true`; cek mode yang dipakai project ini dan catat.
+- **Selesai 4 Des 2026** (lokal). Migrasi baseline `20261204035235_awal` (41 tabel). Dockerfile API: `migrate deploy` → seed → API.
+- **Temuan penting:** Prisma 7 di POS memakai driver adapter `pg`, jadi parameter URL `schema=` dan `connection_limit` **diabaikan** oleh pg. Selain itu ada `$executeRaw` dengan nama tabel tanpa schema (`stock.service.ts`, `master.module.ts`). Solusinya `pos/apps/api/src/prisma/pg-adapter.ts`: `schema=pos` → opsi `schema` PrismaPg + `SET search_path` di setiap koneksi baru (`onConnect` pg-pool; kalau gagal, koneksi dibuang). `connection_limit` → pool `max` (bawaan 4). `sslmode=require` → SSL tanpa verifikasi, karena pg 8.23 menganggap `require` = verify-full.
+- **Mode pooler:** website memakai Session Pooler (port 5432). POS **wajib** Session Pooler juga, karena `search_path` per koneksi tidak jalan di Transaction mode. `pgbouncer=true` tidak perlu.
+- **Koneksi:** website maks 7 (5 + 2), POS maks 4 per instance. Puncak saat deploy ulang POS sekitar 15. Cek Pool Size di Supabase (detail di `pos/README.md`).
+- **Verifikasi lokal** (Postgres 17 di Docker, port 55432, plus tabel tiruan `public.products`):
+  - `migrate deploy` di schema kosong lolos.
+  - Seed dua kali: jumlah data sama (9 cabang termasuk Jatibening Baru `8345007`, 12 izin, 25 setting), tanpa duplikat. Password admin, nilai setting, izin, dan nama cabang yang diubah tidak ditimpa.
+  - `$executeRaw` tanpa schema mengenai tabel `pos`. `public` tetap 1 tabel dengan 2 baris.
+  - `npm test` 63 lolos (4 tes baru). `npm run build` lolos.
+- Perintah `prisma migrate dev`/`deploy` dijalankan user di terminal, karena pengaman Blast Radius di sesi ini menahan perintah `prisma migrate` dari Claude.
+- Belum diuji: image Docker API yang menjalankan CMD baru, dan koneksi ke Supabase sungguhan. Keduanya masuk WP-03.
+- **[USER] belum dikerjakan:** `create schema if not exists pos;` di Supabase SQL Editor. Cukup sebelum deploy WP-03. Jangan tambahkan `pos` ke Exposed schemas.
+- Saran WP-03: `DATABASE_URL` Render = URL Session Pooler + `?schema=pos&connection_limit=4&sslmode=require`. Uji `docker build` API. Kalau volume Docker lokal lama dibuat dengan `db push`, jalankan `docker compose down -v` dulu.
 
 ---
 

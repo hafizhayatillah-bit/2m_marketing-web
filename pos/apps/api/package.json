@@ -8,7 +8,8 @@
     "dev": "nest start --watch",
     "test": "node --import tsx --test test/*.test.ts",
     "db:generate": "prisma generate",
-    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio"
   },
@@ -25,7 +26,7 @@
     "rxjs": "^7.8.2",
     "zod": "^4.1.0",
     "@prisma/adapter-pg": "^7.9.0",
-    "pg": "^8.16.0",
+    "pg": "^8.23.0",
     "dotenv": "^17.2.0",
     "exceljs": "^4.4.0",
     "qrcode": "^1.5.4"
