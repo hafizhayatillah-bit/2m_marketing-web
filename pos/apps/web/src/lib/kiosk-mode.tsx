@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState } from 'react';
+import { idleDetikOf } from './kiosk-ux-rules';
 
 /** Mode kiosk cabang perangkat ini, dari `GET /api/kiosk/config`. */
 export interface KioskMode {
@@ -11,6 +12,8 @@ export interface KioskMode {
   cetakStruk: boolean;
   /** Lebar kertas printer thermal perangkat ini. */
   paperMm: 58 | 80;
+  /** Diam berapa detik sebelum "Masih belanja?" (WP-09). */
+  idleDetik: number;
   branchAddress: string;
   branchPhone: string;
 }
@@ -40,6 +43,7 @@ export function toKioskMode(v: KioskModeInput, fb: KioskModeInput = {}): KioskMo
     storeName: String(v.storeName ?? fb.storeName ?? '2M Sembako'),
     cetakStruk: typeof cetak === 'boolean' ? cetak : swalayan,
     paperMm: Number(v.paperMm ?? fb.paperMm) === 80 ? 80 : 58,
+    idleDetik: idleDetikOf(v.idleDetik ?? fb.idleDetik),
     branchAddress: String(v.branchAddress ?? fb.branchAddress ?? ''),
     branchPhone: String(v.branchPhone ?? fb.branchPhone ?? ''),
   };

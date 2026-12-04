@@ -97,8 +97,8 @@ test('kiosk Jatibening Baru menerima swalayan true, kiosk cabang lain false', as
     },
   };
   const svc = new CommerceService(prisma as never, {} as never, {} as never);
-  assert.deepEqual(await svc.kioskConfig('tok-jb'), { swalayan: true, branchName: '2M Sembako - Jatibening Baru', storeName: '2M Sembako', cetakStruk: true, paperMm: 80, branchAddress: 'Jl. Contoh 1', branchPhone: '' });
-  assert.deepEqual(await svc.kioskConfig('tok-pusat'), { swalayan: false, branchName: '2M Sembako - Pusat', storeName: '2M Sembako', cetakStruk: false, paperMm: 58, branchAddress: '', branchPhone: '' });
+  assert.deepEqual(await svc.kioskConfig('tok-jb'), { swalayan: true, branchName: '2M Sembako - Jatibening Baru', storeName: '2M Sembako', cetakStruk: true, paperMm: 80, idleDetik: 90, branchAddress: 'Jl. Contoh 1', branchPhone: '' });
+  assert.deepEqual(await svc.kioskConfig('tok-pusat'), { swalayan: false, branchName: '2M Sembako - Pusat', storeName: '2M Sembako', cetakStruk: false, paperMm: 58, idleDetik: 90, branchAddress: '', branchPhone: '' });
   await assert.rejects(svc.kioskConfig('salah'), /tidak dikenali/);
   await assert.rejects(svc.kioskConfig(undefined), /belum dipasangkan/);
 });

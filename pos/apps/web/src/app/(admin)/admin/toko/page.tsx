@@ -9,7 +9,7 @@ import { useSession } from '@/lib/session';
 import { FormDrawer, H3, IconBtn, Msg, PageTitle, Switch } from '@/components/ui';
 
 // cetakStrukKiosk sengaja opsional dan tidak ada di DEF: selama belum diatur, nilainya ikut swalayan (API: store-rules.ts).
-interface StoreCfg { online: boolean; kiosk: boolean; swalayan: boolean; cetakStrukKiosk?: boolean; ambil: boolean; antar: boolean; jam: string; minOrder: number; akses: 'Semua' | 'Hanya terdaftar' }
+interface StoreCfg { online: boolean; kiosk: boolean; swalayan: boolean; cetakStrukKiosk?: boolean; idleDetik?: number; ambil: boolean; antar: boolean; jam: string; minOrder: number; akses: 'Semua' | 'Hanya terdaftar' }
 interface Zone { id: string; branchId: string; name: string; fee: number; freeAbove: number }
 interface Banner { id: string; title: string; text: string; active: boolean }
 interface Pay { provider: 'manual' | 'midtrans' | 'xendit'; manualQrisUrl: string; midtrans: { env: 'sandbox' | 'production'; serverKey: string; clientKey: string; serverKeySet: boolean }; xendit: { secretKey: string; secretKeySet: boolean; callbackTokenSet: boolean }; webhooks: { midtrans: string; xendit: string } }
@@ -116,6 +116,7 @@ export default function PengaturanTokoPage() {
         <div className="grid2" style={{ marginTop: 10 }}>
           <div className="fld"><label className="lbl" htmlFor="cf-jam">Jam layanan</label><input className="inp" id="cf-jam" defaultValue={c.jam} key={`j${cab}`} onBlur={(e) => e.target.value.trim() && e.target.value !== c.jam && setC({ jam: e.target.value.trim() }, 'Jam layanan disimpan')} /></div>
           <div className="fld"><label className="lbl" htmlFor="cf-min">Minimal belanja (Rp)</label><input className="inp" id="cf-min" inputMode="numeric" defaultValue={c.minOrder} key={`m${cab}`} onBlur={(e) => { const v = Number(e.target.value.replace(/\D/g, '')) || 0; if (v !== c.minOrder) setC({ minOrder: v }, 'Minimal belanja disimpan'); }} /></div>
+          <div className="fld"><label className="lbl" htmlFor="cf-idle">Kiosk: tanya "Masih belanja?" setelah (detik)</label><input className="inp" id="cf-idle" inputMode="numeric" defaultValue={c.idleDetik ?? 90} key={`i${cab}`} onBlur={(e) => { const v = Math.min(600, Math.max(30, Number(e.target.value.replace(/\D/g, '')) || 90)); e.target.value = String(v); if (v !== (c.idleDetik ?? 90)) setC({ idleDetik: v }, 'Batas diam kiosk disimpan'); }} /><span className="hint">Bawaan 90, boleh 30–600. Setelah itu ada hitung mundur 15 detik sebelum keranjang dikosongkan.</span></div>
           <div className="fld"><label className="lbl" htmlFor="cf-akses">Siapa boleh belanja online</label><select className="inp" id="cf-akses" value={c.akses} onChange={(e) => setC({ akses: e.target.value as StoreCfg['akses'] }, 'Akses belanja disimpan')}><option>Semua</option><option>Hanya terdaftar</option></select><span className="hint">Terdaftar = nomor HP sudah ada di Data Konsumen</span></div>
         </div>
         <p className="hint" style={{ margin: '10px 0 0' }}>Lokasi dan radius layanan cabang diatur di Administrasi › Data Cabang.</p>

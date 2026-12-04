@@ -8,13 +8,15 @@ export interface StoreCfg {
   swalayan: boolean;
   /** Cetak struk otomatis di kiosk setelah lunas (WP-07). Kalau belum pernah diatur, ikut `swalayan`. */
   cetakStrukKiosk: boolean;
+  /** Diam berapa detik sebelum kiosk bertanya "Masih belanja?" (WP-09). Bawaan 90, boleh 30–600. */
+  idleDetik: number;
   ambil: boolean;
   antar: boolean;
   jam: string;
   minOrder: number;
   akses: 'Semua' | 'Hanya terdaftar';
 }
-export const DEFAULT_STORE: StoreCfg = { online: true, kiosk: true, swalayan: false, cetakStrukKiosk: false, ambil: true, antar: true, jam: '07.00–21.00', minOrder: 0, akses: 'Semua' };
+export const DEFAULT_STORE: StoreCfg = { online: true, kiosk: true, swalayan: false, cetakStrukKiosk: false, idleDetik: 90, ambil: true, antar: true, jam: '07.00–21.00', minOrder: 0, akses: 'Semua' };
 
 type StoreJson = { branches?: Record<string, Partial<StoreCfg>> } | null | undefined;
 
@@ -26,7 +28,14 @@ export function storeFor(store: unknown, branchId?: string): StoreCfg {
   const saved = branchId ? ((store as StoreJson)?.branches?.[branchId] ?? {}) : {};
   const swalayan = saved.swalayan === true;
   const cetakStrukKiosk = typeof saved.cetakStrukKiosk === 'boolean' ? saved.cetakStrukKiosk : swalayan;
-  return { ...DEFAULT_STORE, ...saved, swalayan, cetakStrukKiosk };
+  return { ...DEFAULT_STORE, ...saved, swalayan, cetakStrukKiosk, idleDetik: idleDetikOf(saved.idleDetik) };
+}
+
+/** Batas diam kiosk yang aman: bulat, 30–600 detik; selain angka → 90 (cermin `kiosk-ux-rules.ts` di web). */
+export function idleDetikOf(v: unknown): number {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return 90;
+  return Math.min(600, Math.max(30, Math.round(n)));
 }
 
 /** Lebar kertas struk kiosk yang didukung (mm). */

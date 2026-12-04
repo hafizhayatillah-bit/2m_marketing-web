@@ -153,7 +153,7 @@ export class CommerceService {
     if (n.count === 0) throw new BadRequestException('Kode sudah dipakai');
     const branch = await this.prisma.branch.findUniqueOrThrow({ where: { id: dev.branchId } });
     const { store } = await this.settings(branch.id);
-    return { token, deviceId: dev.id, deviceName: dev.name, branchId: branch.id, branchName: branch.name, swalayan: store.swalayan, cetakStruk: store.cetakStrukKiosk, paperMm: paperMmOf(dev.paperMm) };
+    return { token, deviceId: dev.id, deviceName: dev.name, branchId: branch.id, branchName: branch.name, swalayan: store.swalayan, cetakStruk: store.cetakStrukKiosk, paperMm: paperMmOf(dev.paperMm), idleDetik: store.idleDetik };
   }
 
   /**
@@ -169,7 +169,7 @@ export class CommerceService {
     ]);
     return {
       swalayan: store.swalayan, branchName: branch.name, storeName: typeof app?.value === 'string' && app.value ? app.value : '2M Sembako',
-      cetakStruk: store.cetakStrukKiosk, paperMm: paperMmOf(dev.paperMm), branchAddress: branch.address ?? '', branchPhone: branch.phone ?? '',
+      cetakStruk: store.cetakStrukKiosk, paperMm: paperMmOf(dev.paperMm), idleDetik: store.idleDetik, branchAddress: branch.address ?? '', branchPhone: branch.phone ?? '',
     };
   }
 

@@ -12,6 +12,10 @@ import { dianggapOffline, jedaKatalog, PING_MS, potongKeranjang } from '@/lib/ki
 import { kfetch } from '@/lib/kiosk-api';
 import { PinPad, StaffPanel, useTombolStaf, type StaffOrder, type StaffSesi } from '@/components/kiosk-staff';
 import { ketuk, TAP_GEAR, TAP_GEAR_MS } from '@/lib/kiosk-staff-rules';
+import { bagianSorot, cariBarang } from '@/lib/kiosk-cari';
+import { mmss, sisaDetik } from '@/lib/kiosk-ux-rules';
+import { useIdle } from '@/lib/kiosk-idle';
+import { KeyboardCari, KeypadJumlah } from '@/components/kiosk-input';
 
 interface Unit { unitName: string; conversion: number; price: number; available: number }
 interface Prod { id: string; code: string; name: string; img?: string | null; category: string; units: Unit[] }
@@ -20,11 +24,28 @@ interface Order { number: string; status: string; total: number; subtotal?: numb
 interface Pairing { token: string; deviceName: string; branchName: string; swalayan?: boolean; cetakStruk?: boolean; paperMm?: number }
 
 const KEY = 'kiosk-pairing';
-const IDLE_MS = 90_000;
+
+/** Nama barang dengan kata yang dicari ditebalkan (#6). */
+function Sorot({ teks, cari }: { teks: string; cari: string }) {
+  return <>{bagianSorot(teks, cari).map(([t, on], i) => (on ? <mark key={i} className="k2mark">{t}</mark> : <span key={i}>{t}</span>))}</>;
+}
+
+/** Hitung mundur sisa waktu bayar dari `expiresAt` (#10). */
+function HitungBayar({ expiresAt }: { expiresAt: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t); }, []);
+  const s = sisaDetik(expiresAt, now);
+  return <div className={`kpay-time${s <= 60 ? ' low' : ''}`} role="timer"><span>{s <= 0 ? 'Waktu habis' : 'Sisa waktu bayar'}</span><b>{mmss(s)}</b></div>;
+}
 
 export default function KioskPage() {
   const [pair, setPair] = useState<Pairing | null>(null);
   const [ready, setReady] = useState(false);
+  // Skala layar (#12): ukuran huruf dasar mengikuti layar, hanya selama halaman /kiosk terbuka.
+  useEffect(() => {
+    document.documentElement.classList.add('kiosk-page');
+    return () => document.documentElement.classList.remove('kiosk-page');
+  }, []);
   useEffect(() => {
     try { const raw = localStorage.getItem(KEY); if (raw) setPair(JSON.parse(raw) as Pairing); } catch { /* abaikan */ }
     setReady(true);
@@ -80,13 +101,15 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const clientKey = useRef(crypto.randomUUID());
-  const lastTouch = useRef(Date.now());
   // Offline (WP-06): hanya berpengaruh ke tampilan saat swalayan; cabang lain tetap seperti sebelumnya.
   const [offline, setOffline] = useState(false);
   const [dimuat, setDimuat] = useState(false);
   const dimuatRef = useRef(false);
   const [katalogAt, setKatalogAt] = useState<number | null>(null);
   const [info, setInfo] = useState('');
+  // Keyboard pencarian (#6) dan keypad jumlah (#7)
+  const [kb, setKb] = useState(false);
+  const [padJumlah, setPadJumlah] = useState<string | null>(null);
   const swalayan = useRef(mode.swalayan);
   swalayan.current = mode.swalayan;
   const cartRef = useRef<CartLine[]>([]);
@@ -159,13 +182,11 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
     return kunciKiosk({ bolehMuatUlang: () => sepi.current });
   }, [mode.swalayan]);
 
-  const reset = useCallback(() => { setCart([]); cartRef.current = []; setOrder(null); setErr(''); setInfo(''); setQ(''); setCat('Semua'); clientKey.current = crypto.randomUUID(); void loadCatalog(); }, [loadCatalog]);
+  const reset = useCallback(() => { setCart([]); cartRef.current = []; setOrder(null); setErr(''); setInfo(''); setQ(''); setCat('Semua'); setKb(false); setPadJumlah(null); clientKey.current = crypto.randomUUID(); void loadCatalog(); }, [loadCatalog]);
 
-  // Kembali ke awal bila tidak disentuh (tidak saat menunggu bayar).
-  useEffect(() => {
-    const t = setInterval(() => { if (!order && cart.length > 0 && Date.now() - lastTouch.current > IDLE_MS) reset(); }, 5000);
-    return () => clearInterval(t);
-  }, [order, cart.length, reset]);
+  // "Masih belanja?" (#8): diam sampai batas cabang → peringatan + hitung mundur 15 detik → keranjang dikosongkan.
+  // Tidak saat menunggu bayar, dan tidak saat petugas memakai keypad PIN / panel staf.
+  const idle = useIdle({ aktif: cart.length > 0 && !order && !pad && !sesi, batasDetik: mode.idleDetik, habis: reset });
 
   // Cek status pembayaran tiap 3 detik.
   useEffect(() => {
@@ -221,6 +242,7 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
     setSesi(null);
     if (pesan) setInfo(pesan);
   }, [pair.token]);
+  useEffect(() => { if (pad || sesi) { setKb(false); setPadJumlah(null); } }, [pad, sesi]);
   useEffect(() => { if (!mode.swalayan) { setSesi(null); setPad((p) => (p === 'staf' ? null : p)); } }, [mode.swalayan]);
   // Pesanan yang sedang tampil di kiosk ini ditandai lunas → langsung layar sukses (dan cetak struk otomatis).
   const lunasKiosk = useCallback((o: StrukOrder) => {
@@ -237,19 +259,17 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
   </>);
 
   const cats = useMemo(() => ['Semua', ...Array.from(new Set(prods.map((p) => p.category).filter(Boolean)))], [prods]);
-  const shown = prods.filter((p) => (cat === 'Semua' || p.category === cat) && p.name.toLowerCase().includes(q.toLowerCase()));
+  const shown = cariBarang(prods.filter((p) => cat === 'Semua' || p.category === cat), q);
   const total = cart.reduce((s, l) => s + l.unit.price * l.qty, 0);
-  const touch = () => { lastTouch.current = Date.now(); };
 
   const add = (p: Prod, u: Unit) => {
-    touch();
     setCart((c) => {
       const i = c.findIndex((l) => l.productId === p.id && l.unit.unitName === u.unitName);
       if (i >= 0) return c.map((l, k) => (k === i ? { ...l, qty: Math.min(l.qty + 1, u.available) } : l));
       return [...c, { productId: p.id, name: p.name, img: p.img ?? null, unit: u, qty: 1 }];
     });
   };
-  const bump = (i: number, d: number) => { touch(); setCart((c) => c.flatMap((l, k) => (k !== i ? [l] : l.qty + d <= 0 ? [] : [{ ...l, qty: Math.min(l.qty + d, l.unit.available) }]))); };
+  const bump = (i: number, d: number) => { setCart((c) => c.flatMap((l, k) => (k !== i ? [l] : l.qty + d <= 0 ? [] : [{ ...l, qty: Math.min(l.qty + d, l.unit.available) }]))); };
 
   const pay = async () => {
     if (offlineAktif) return;
@@ -286,7 +306,24 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
           {done ? (<>
             <span className="cfic pop" style={{ width: 84, height: 84, borderRadius: '50%', background: 'var(--success-50)', color: 'var(--success)', fontSize: 42, fontWeight: 800 }}>✓</span>
             <h1 className="h1">Terima kasih!</h1>{struk?.number === order.number && <p style={{ fontSize: 18, margin: 0, fontWeight: 700 }} role="status">Struk sedang dicetak. Ambil struk di printer.</p>}<p className="muted" style={{ fontSize: 18, margin: 0 }}>Tunjukkan nomor ini di meja pengambilan:</p><span className="kcode">{order.number}</span>
-          </>) : order.status === 'MENUNGGU_BAYAR' ? (<>
+          </>) : order.status === 'MENUNGGU_BAYAR' && order.payment?.provider === 'manual' ? (
+            <div className="kpay">
+              <div className="kpay-qr">
+                {order.payment.qrUrl ? <img src={order.payment.qrUrl} alt="QRIS" /> : <div className="warnbox">QR belum tersedia. Mohon hubungi petugas.</div>}
+              </div>
+              <div className="kpay-info">
+                <span className="kpay-lbl">Total yang harus dibayar</span>
+                <b className="kpay-total">{rp(order.total)}</b>
+                <ol className="kpay-steps">
+                  <li>Scan QRIS di layar dengan aplikasi bank atau e-wallet.</li>
+                  <li>Ketik nominal persis <b>{rp(order.total)}</b>.</li>
+                  <li>Setelah berhasil, <b>tunjukkan bukti bayar ke petugas</b>.</li>
+                </ol>
+                <HitungBayar expiresAt={order.expiresAt} />
+                <p className="muted kpay-no" role="status">Nomor pesanan {order.number}. Layar berubah setelah petugas mengonfirmasi pembayaranmu.</p>
+              </div>
+            </div>
+          ) : order.status === 'MENUNGGU_BAYAR' ? (<>
             <div className="paytotal" style={{ width: 'min(640px,100%)' }}><span>Total</span><b>{rp(order.total)}</b></div>
             {order.payment?.qrUrl ? <img src={order.payment.qrUrl} alt="QRIS" className="qrbox kbig" style={{ display: 'block', width: 280, height: 280, objectFit: 'contain' }} /> : <div className="warnbox">QR belum tersedia. Mohon hubungi petugas.</div>}
             <p className="muted" style={{ margin: 0, fontSize: 16 }}>Scan dengan aplikasi bank atau e-wallet. Nomor pesanan {order.number}. Layar berubah otomatis setelah pembayaran diterima.</p>
@@ -304,14 +341,15 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
   const PAST = ['#C9DAFB', '#C7E5F8', '#DAD0F8', '#FBCDD3', '#C2EADF'];
   const qtyOf = (id: string) => cart.filter((l) => l.productId === id).reduce((s, l) => s + l.qty, 0);
   const n = cart.reduce((a, l) => a + l.qty, 0);
+  const padLine = padJumlah ? cart.find((l) => `${l.productId}|${l.unit.unitName}` === padJumlah) ?? null : null;
   return (
-    <div className="k2" data-swalayan={mode.swalayan ? 'ya' : 'tidak'} data-offline={offlineAktif ? 'ya' : undefined} onPointerDown={touch}>
+    <div className="k2" data-swalayan={mode.swalayan ? 'ya' : 'tidak'} data-offline={offlineAktif ? 'ya' : undefined}>
       <div className="k2l">
         {offlineAktif && <div className="kofl" role="status"><b>Offline</b><span>Katalog {katalogAt ? `terakhir ${new Date(katalogAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}` : 'terakhir'}. Pembayaran dikunci sampai internet tersambung lagi.</span></div>}
         <header className="k2h">
           <img src="/logo-2m.png" width={56} height={56} style={{ borderRadius: 10 }} alt="Logo 2M Sembako" draggable={false} {...tombolStaf} />
           <div style={{ minWidth: 0 }}><h1>Belanja sendiri, bayar QRIS</h1><p>2M Sembako {(mode.branchName || pair.branchName).replace('2M Sembako - ', '')} · ambil barang di meja pengambilan</p></div>
-          <input className="shopsearch" style={{ marginLeft: 'auto', maxWidth: 260, flex: '0 1 260px', padding: '0 16px' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari barang…" aria-label="Cari barang" />
+          <input className={`shopsearch k2search${kb ? ' on' : ''}`} value={q} readOnly inputMode="none" onClick={() => setKb(true)} placeholder="Cari barang…" aria-label="Cari barang (sentuh untuk membuka keyboard)" />
           <button className="k2x" aria-label="Lepas pairing (tekan 7 kali)" onClick={() => { const r = ketuk(gear.current, Date.now(), TAP_GEAR, TAP_GEAR_MS); gear.current = r.riwayat; if (r.cukup) setPad('lepas'); }}>⚙</button>
         </header>
         <nav className="k2c" aria-label="Kategori">{cats.map((c) => <button key={c} className="k2chip" aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}</nav>
@@ -319,7 +357,7 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
           {shown.map((p, ix) => { const u = p.units[0]!; const k = qtyOf(p.id); const off = u.available <= 0; return (
             <article key={p.id} className={`k2p ${off ? 'off' : ''}`}>
               <div className="k2i" style={{ background: PAST[ix % 5], overflow: 'hidden' }}>{p.img ? <img src={p.img} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : p.name.replace(/^\(.*?\)\s*/, '').charAt(0).toUpperCase()}{k > 0 && <span className="k2n">{k}</span>}</div>
-              <b>{p.name}</b>
+              <b><Sorot teks={p.name} cari={q} /></b>
               {p.units.length > 1
                 ? <div className="row" style={{ gap: 5 }}>{p.units.map((x) => <button key={x.unitName} className="uchip" onClick={() => add(p, x)}>+ {x.unitName}</button>)}</div>
                 : <small>per {u.unitName.toLowerCase()}{!off && u.available <= 5 ? ` · sisa ${u.available}` : ''}</small>}
@@ -328,6 +366,7 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
           ); })}
           {shown.length === 0 && <p className="muted">Barang tidak ditemukan.</p>}
         </section>
+        {kb && <KeyboardCari nilai={q} ubah={setQ} selesai={() => setKb(false)} jumlahHasil={shown.length} />}
       </div>
       <aside className="k2cart" aria-label="Keranjang">
         <h2>Keranjang</h2>
@@ -337,7 +376,7 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
             <div className="kl" key={`${l.productId}-${l.unit.unitName}`}>
               <ProdImg src={l.img} name={l.name} size={44} radius={8} i={i} />
               <div style={{ minWidth: 0, flex: 1 }}><b>{l.name}</b><br /><span className="hint">{l.unit.unitName} · {rp(l.unit.price)}</span></div>
-              <div className="qty big"><button onClick={() => bump(i, -1)} aria-label="Kurangi">−</button><input value={l.qty} readOnly aria-label="Jumlah" /><button onClick={() => bump(i, 1)} aria-label="Tambah">+</button></div>
+              <div className="qty big"><button onClick={() => bump(i, -1)} aria-label="Kurangi">−</button><input className="k2qtyv" value={l.qty} readOnly inputMode="none" aria-label={`Jumlah ${l.name}, sentuh untuk mengetik`} onClick={() => setPadJumlah(`${l.productId}|${l.unit.unitName}`)} /><button onClick={() => bump(i, 1)} aria-label="Tambah">+</button></div>
             </div>
           ))}
         </div>
@@ -347,6 +386,19 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
         <div className="k2tot"><span>Total ({n} barang)</span><b>{rp(Math.ceil(total / 100) * 100)}</b></div>
         <button className="kbtn big" disabled={cart.length === 0 || busy || offlineAktif} onClick={pay}>{busy ? 'Memproses…' : offlineAktif ? 'Bayar dikunci (offline)' : 'Bayar dengan QRIS'}</button>
       </aside>
+      {padLine && <KeypadJumlah key={padJumlah} nama={padLine.name} harga={padLine.unit.price} jumlah={padLine.qty} maks={padLine.unit.available}
+        simpan={(n) => { setCart((c) => c.map((l) => (l === padLine ? { ...l, qty: Math.min(n, l.unit.available) } : l))); setPadJumlah(null); }} tutup={() => setPadJumlah(null)} />}
+      {idle.peringatan && (
+        <div className="kstaf-ov kidle-ov" role="alertdialog" aria-modal="true" aria-labelledby="kidle-j">
+          <div className="kstaf-ask">
+            <h2 id="kidle-j">Masih belanja?</h2>
+            <p className="muted" style={{ margin: 0 }}>Keranjang dikosongkan otomatis kalau layar tidak disentuh.</p>
+            <span className="kso-t" role="timer" aria-live="off">{idle.sisa}</span>
+            <button className="kbtn big" onClick={idle.lanjut}>Lanjut belanja</button>
+            <button className="kbatal" onClick={reset}>Kosongkan keranjang</button>
+          </div>
+        </div>
+      )}
       {stafEl}
     </div>
   );
