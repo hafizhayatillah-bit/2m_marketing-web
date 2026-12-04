@@ -753,7 +753,12 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
   - Shift kasir Pusat terminal 1 (dibuka + ditutup), INV-8345008-20261204-0001 (tunai Rp40.000) dan -0002 (QRIS Rp18.500).
   - Perangkat kiosk "UJI Kiosk Pusat" (KD-LXQD), pesanan K26120466420 (dibiarkan kedaluwarsa).
 - **Checklist:**
-  - ⬜ **Login 3 peran:** belum. Akun Kasir/Kepala Cabang uji butuh password dari user. Superadmin → semua cabang ✅.
+  - ✅ **Login 3 peran** (akun dummy `uji-kasir` "Anton" dan `uji-kacab` "Budi", hanya Pusat; user mengetik kata sandinya sendiri):
+    - Superadmin → semua cabang.
+    - Kasir → langsung `/kasir` (Buka shift Pusat · Terminal 1, serah terima Rp240.000); `/branches` hanya Pusat; buka `/laporan/laba` → dikembalikan ke `/kasir`. API `/users`, `/commerce/store`, `/commerce/orders`, `/commerce/devices`, `/sales`, `/permissions` → 403.
+    - Kepala Cabang → `/dashboard` "Ringkasan Pusat" (Rp58.500, 2 transaksi, laba kotor Rp9.000). Menu: Administrasi tanpa Data Cabang/Data User; Kiosk hanya "Pesanan Masuk" + "Katalog Kiosk" (tanpa "Pengaturan Kiosk & Pembayaran" dan "Perangkat Kiosk"); Laporan tanpa "Penyesuaian Stok"; tanpa Data Master. `/admin/toko` lewat URL → "Tidak punya akses" (muncul setelah ±beberapa detik memuat). API `/users`, `/permissions`, `/commerce/store` → 403; `branchId` cabang lain → 403 "Tidak punya akses ke cabang ini".
+    - **Temuan (belum diperbaiki):** API laporan dan stok tidak memeriksa peran, hanya cabang. Kasir (menunya disembunyikan) tetap bisa memanggil `GET /reports/profit`, `/reports/urm`, `/reports/expenses` dan `GET /stock` (berisi `modal`) untuk cabangnya sendiri. `GET /commerce/devices` juga 200 untuk Kepala Cabang (menu Perangkat Kiosk khusus Superadmin; hanya baca, cabangnya sendiri). Kode bawaan; perlu keputusan apakah ditutup.
+  - ✅ **Pesanan kiosk kedaluwarsa:** K26120466420 → KEDALUWARSA 13:42 UTC (batas 13:41:39); stok tertahan 3 produk UJI Pusat kembali 0, tidak ada reservasi aktif.
   - ✅ **Kasir** (Superadmin, Pusat): buka shift Rp200.000 → tunai 2 Gula + 1 Teh Rp40.000 (kembalian Rp10.000) → QRIS 1 Minyak Rp18.500 (tanpa gambar QRIS: petunjuk "pakai QRIS di meja kasir", tandai diterima) → tutup shift: seharusnya = dihitung Rp240.000, selisih 0. Simpan transaksi ±5–6 detik.
   - 🟨 **Kiosk mode petugas:** belum diuji di cabang lain (stok uji hanya di Pusat). **Bug ditemukan dan diperbaiki** (lihat bawah): konfirmasi bayar pesanan kiosk dari back office tidak ada.
   - 🟨 **Kiosk swalayan** (Pusat, panel 630×949): pairing 6 digit ✅, `data-swalayan="ya"` + judul "Belanja sendiri, bayar QRIS" ✅, katalog + foto ✅, keranjang ✅, pesanan dibuat ✅, layar bayar manual (total besar, hitung mundur) ✅ ("QR belum tersedia" karena gambar QRIS statis belum diunggah). Belum: kunci layar/fullscreen, offline + pulih, panel PIN, cetak struk, "Masih belanja?", keypad, cari (perlu PIN atau PC toko). "Batalkan" di layar bayar hanya kembali ke belanja; pesanan tetap menunggu bayar dan stok tetap dikunci sampai kedaluwarsa (desain asli).
@@ -775,7 +780,7 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
   - `npm test` 124 lolos, `npm run build -w apps/api`, `npm run typecheck -w apps/web`, `npm run build -w apps/web` (ekspor statis) lolos.
 - **Catatan UX (tidak diperbaiki):** di produksi setiap simpan ±2–6 detik (browser → Render Ohio → Supabase); tampilan sakelar/daftar baru berubah setelah itu, sehingga sakelar mudah ter-klik dua kali (terjadi pada "Toko online bawaan buka"). Saran: tombol/sakelar dinonaktifkan selama menyimpan. Kiosk sekilas menampilkan "Barang tidak ditemukan" sebelum katalog pertama datang (saran: "Memuat…").
 - **Belum dicek (butuh user):**
-  - Akun Kasir + Kepala Cabang uji (Pusat) → login 3 peran; Kepala Cabang hanya Pusat, menu "Kiosk" tanpa "Pengaturan Kiosk & Pembayaran". **Keputusan user (4 Des): akun dummy dulu, bukan akun tetap karyawan:** `uji-kasir` ("UJI Kasir", Kasir) dan `uji-kacab` ("UJI Kepala Cabang", Kepala Cabang), divisi + akses cabang hanya Pusat. Kata sandi diisi user sendiri di form Data User (Claude tidak mengetik kata sandi). Akun karyawan sungguhan dibuat di WP-13.
+  - Akun uji: **keputusan user (4 Des) akun dummy dulu**, bukan akun tetap karyawan (sudah dibuat dan diuji, lihat checklist). Akun karyawan sungguhan dibuat di WP-13.
   - Karyawan uji + izin "Konfirmasi bayar kiosk" + PIN → panel PIN di kiosk Pusat, Tandai lunas, cetak struk, lepas pairing pakai PIN.
   - Gambar QRIS statis asli (kasir + kiosk).
   - Produk unggulan di admin website (HTTP Basic).
