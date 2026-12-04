@@ -297,8 +297,9 @@ export class CommerceService {
   }
 
   private shape(o: OrderRow, p: PaymentRow | null, names: Map<string, string>) {
-    const raw = (Array.isArray(o.items) ? o.items : []) as { productId?: string }[];
-    const items = raw.map((l) => ({ ...l, name: (l.productId && names.get(l.productId)) || 'Barang' }));
+    // Daftar field eksplisit: `items` di database juga menyimpan `unitCost` (harga modal), yang tidak boleh sampai ke kiosk / pelacakan publik (WP-12).
+    const raw = (Array.isArray(o.items) ? o.items : []) as { productId?: string; unitName?: string; conversion?: number; qty?: number; unitPrice?: number }[];
+    const items = raw.map((l) => ({ productId: l.productId, unitName: l.unitName, conversion: l.conversion, qty: l.qty, unitPrice: l.unitPrice, name: (l.productId && names.get(l.productId)) || 'Barang' }));
     return {
       number: o.number, status: o.status, channel: o.channel, total: o.total, subtotal: o.subtotal, deliveryFee: o.deliveryFee, fulfilment: o.fulfilment,
       items, expiresAt: o.expiresAt, createdAt: o.createdAt, note: o.note,

@@ -82,7 +82,8 @@ export default function PesananPage() {
                 <td className="nw"><span className={`pill ${ST[o.status]?.[1] ?? 'st-off'}`}>{ST[o.status]?.[0] ?? o.status}</span>{ttl(o)}{needRefund(o) && <><br /><span className="flag up">refund menunggu</span></>}</td>
                 <td className="act">
                   <Act label="Lihat" onClick={() => setView(o)} />
-                  {o.status === 'MENUNGGU_BAYAR' && o.channel === 'ONLINE' && <button className="linkbtn" onClick={() => void run(() => api(`/commerce/orders/${o.id}/confirm-payment`, { method: 'POST' }), `${o.number} dikonfirmasi lunas`)}>Konfirmasi bayar</button>}
+                  {/* WP-12: juga untuk pesanan KIOSK. Cabang mode petugas tidak punya panel PIN staf (khusus swalayan), jadi lunas dikonfirmasi di sini. */}
+                  {o.status === 'MENUNGGU_BAYAR' && (o.channel === 'ONLINE' || o.channel === 'KIOSK') && <button className="linkbtn" onClick={() => window.confirm(`Tandai ${o.number} lunas sebesar ${rp(o.total)}? Cocokkan dulu nominal di aplikasi merchant.`) && void run(() => api(`/commerce/orders/${o.id}/confirm-payment`, { method: 'POST' }), `${o.number} dikonfirmasi lunas`)}>Konfirmasi bayar</button>}
                   {nx && <Act label={nx[0]} onClick={() => adv(o)} />}
                   {!['SELESAI', 'BATAL', 'KEDALUWARSA'].includes(o.status) && <Act label="Ubah" onClick={() => setEdit(o)} />}
                   {CANCELABLE.includes(o.status) && <Act label="Batalkan" onClick={() => setCx(o)} />}

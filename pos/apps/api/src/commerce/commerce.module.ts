@@ -108,19 +108,21 @@ export class PaymentsController {
 @Controller('commerce')
 export class CommerceAdminController {
   constructor(private readonly c: CommerceService, private readonly prisma: PrismaService, private readonly pay: PaymentFactory) {}
-  @Roles('SUPERADMIN', 'KEPALA_CABANG') @Get('devices') devices(@CurrentUser() u: SessionUser, @Query('branchId') b?: string) { return this.c.listDevices(u, b); }
-  @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('devices')
+  // WP-12: perangkat kiosk (daftar, tambah, kode pairing, aktif/nonaktif, ubah, hapus) khusus Superadmin, sama dengan
+  // menu "Perangkat Kiosk". Sebelumnya API juga menerima Kepala Cabang walau menunya tersembunyi.
+  @Roles('SUPERADMIN') @Get('devices') devices(@CurrentUser() u: SessionUser, @Query('branchId') b?: string) { return this.c.listDevices(u, b); }
+  @Roles('SUPERADMIN') @Post('devices')
   addDevice(@CurrentUser() u: SessionUser, @Body(new ZodPipe(deviceSchema)) b: z.infer<typeof deviceSchema>) { return this.c.createDevice(u, b.branchId, b.name); }
-  @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('devices/:id/code') code(@CurrentUser() u: SessionUser, @Param('id') i: string) { return this.c.newCode(u, i); }
-  @Roles('SUPERADMIN', 'KEPALA_CABANG') @Patch('devices/:id')
+  @Roles('SUPERADMIN') @Post('devices/:id/code') code(@CurrentUser() u: SessionUser, @Param('id') i: string) { return this.c.newCode(u, i); }
+  @Roles('SUPERADMIN') @Patch('devices/:id')
   active(@CurrentUser() u: SessionUser, @Param('id') i: string, @Body(new ZodPipe(activeSchema)) b: z.infer<typeof activeSchema>) { return this.c.setDeviceActive(u, i, b.isActive); }
 
   @Roles('SUPERADMIN', 'KEPALA_CABANG') @Get('orders') orders(@CurrentUser() u: SessionUser, @Query('branchId') b?: string, @Query('status') s?: string) { return this.c.listOrders(u, b || undefined, s); }
   @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('orders/:id/edit') editOrder(@CurrentUser() u: SessionUser, @Param('id') i: string, @Body() b: { address?: string; note?: string }) { return this.c.editOrder(u, i, { address: typeof b?.address === 'string' ? b.address.slice(0, 300) : undefined, note: typeof b?.note === 'string' ? b.note.slice(0, 300) : undefined }); }
   @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('orders/:id/delete') delOrder(@CurrentUser() u: SessionUser, @Param('id') i: string) { return this.c.deleteOrder(u, i); }
   @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('orders/:id/refunded') refunded(@CurrentUser() u: SessionUser, @Param('id') i: string) { return this.c.refundDone(u, i); }
-  @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('devices/:id/delete') delDevice(@CurrentUser() u: SessionUser, @Param('id') i: string) { return this.c.deleteDevice(u, i); }
-  @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('devices/:id/rename') renDevice(@CurrentUser() u: SessionUser, @Param('id') i: string, @Body() b: { name?: string; branchId?: string; paperMm?: number | string }) { return this.c.renameDevice(u, i, { name: typeof b?.name === 'string' ? b.name.trim().slice(0, 60) : undefined, branchId: typeof b?.branchId === 'string' ? b.branchId : undefined, paperMm: b?.paperMm === undefined || b.paperMm === '' ? undefined : Number(b.paperMm) }); }
+  @Roles('SUPERADMIN') @Post('devices/:id/delete') delDevice(@CurrentUser() u: SessionUser, @Param('id') i: string) { return this.c.deleteDevice(u, i); }
+  @Roles('SUPERADMIN') @Post('devices/:id/rename') renDevice(@CurrentUser() u: SessionUser, @Param('id') i: string, @Body() b: { name?: string; branchId?: string; paperMm?: number | string }) { return this.c.renameDevice(u, i, { name: typeof b?.name === 'string' ? b.name.trim().slice(0, 60) : undefined, branchId: typeof b?.branchId === 'string' ? b.branchId : undefined, paperMm: b?.paperMm === undefined || b.paperMm === '' ? undefined : Number(b.paperMm) }); }
   @Roles('SUPERADMIN', 'KEPALA_CABANG') @Patch('orders/:id')
   move(@CurrentUser() u: SessionUser, @Param('id') i: string, @Body(new ZodPipe(moveSchema)) b: z.infer<typeof moveSchema>) { return this.c.moveOrder(u, i, b.to, b.note); }
   @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('orders/:id/confirm-payment') confirm(@CurrentUser() u: SessionUser, @Param('id') i: string) { return this.c.confirmManual(u, i); }
