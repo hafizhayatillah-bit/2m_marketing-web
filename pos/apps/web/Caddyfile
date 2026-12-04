@@ -1,0 +1,33 @@
+# Menyajikan ekspor statis web POS (out/) dan meneruskan /api/* ke API POS.
+# Dipakai docker-compose (apps/web/Dockerfile) dan uji lokal. Di Render, peran ini dipegang
+# static site "2m-pos-web" (render.yaml root): /api/* -> https://2msembako.id/pos-api/*.
+#   API_INTERNAL_URL : alamat API (bawaan http://api:4000, nama service docker-compose)
+#   API_BASE_PATH    : awalan di API (bawaan /api; /pos-api kalau lewat container 2m-sembako-api)
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+:{$PORT:3000} {
+	handle_path /api/* {
+		rewrite * {$API_BASE_PATH:/api}{uri}
+		reverse_proxy {$API_INTERNAL_URL:http://api:4000}
+	}
+
+	handle {
+		root * /srv
+		header X-Frame-Options DENY
+		header X-Content-Type-Options nosniff
+		header Referrer-Policy strict-origin-when-cross-origin
+		header /sw.js Cache-Control "no-cache, no-store, must-revalidate"
+		try_files {path} {path}/index.html
+		file_server
+	}
+
+	handle_errors 404 {
+		root * /srv
+		rewrite * /404.html
+		file_server
+	}
+}

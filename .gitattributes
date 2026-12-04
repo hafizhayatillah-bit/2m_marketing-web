@@ -1,0 +1,4 @@
+# Skrip dan konfigurasi container harus LF, juga saat di-checkout di Windows (core.autocrlf).
+*.sh text eol=lf
+docker/* text eol=lf
+Dockerfile text eol=lf

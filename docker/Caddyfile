@@ -1,0 +1,35 @@
+# Proxy di container 2m-sembako-api (lihat Dockerfile root). Hanya Caddy yang membuka port ke luar ($PORT);
+# FastAPI dan NestJS hanya mendengar di 127.0.0.1.
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+:{$PORT} {
+	# Impor Excel POS dikirim sebagai base64 di JSON (batas Nest 14 MB); unggahan admin website jauh di bawah ini.
+	request_body {
+		max_size 16MB
+	}
+
+	# API POS: /pos-api/<x> -> NestJS /api/<x>. Hanya awalan ini yang diteruskan ke NestJS.
+	handle_path /pos-api/* {
+		header X-Robots-Tag "noindex, nofollow"
+		rewrite * /api{uri}
+		reverse_proxy 127.0.0.1:4000 {
+			# Teruskan X-Forwarded-* dari Render apa adanya, jadi IP klien (entri terakhir X-Forwarded-For)
+			# sama seperti sebelum ada Caddy. Bawaan Caddy mengganti header itu dengan IP proxy Render.
+			# X-Forwarded-Host dibiarkan bawaan Caddy (= Host asli).
+			header_up X-Forwarded-For {http.request.header.X-Forwarded-For}
+			header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+		}
+	}
+
+	# Semua alamat lain: website FastAPI, persis seperti sebelumnya.
+	handle {
+		reverse_proxy 127.0.0.1:8001 {
+			header_up X-Forwarded-For {http.request.header.X-Forwarded-For}
+			header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+		}
+	}
+}

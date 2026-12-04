@@ -97,6 +97,7 @@ async def robots_txt():
         "Disallow: /admin/",
         "Disallow: /docs",
         "Disallow: /redoc",
+        "Disallow: /pos-api/",
         "",
         f"Sitemap: {SITE_URL}/sitemap.xml",
         "",

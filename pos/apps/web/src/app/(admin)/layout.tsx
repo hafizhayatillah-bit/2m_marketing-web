@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname } from '@/lib/pathname';
 import { NavigationProgress } from '@/components/navigation-progress';
 import { Sidebar } from '@/components/sidebar';
 import { Topbar } from '@/components/topbar';

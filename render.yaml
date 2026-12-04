@@ -1,11 +1,24 @@
 services:
+  # Website marketing + API POS dalam SATU container (plan.md keputusan #6 dan #11, WP-03).
+  # Dockerfile root: Caddy di $PORT -> FastAPI (website, semua alamat) dan NestJS (API POS, hanya /pos-api/*).
+  # Domain 2msembako.id tetap di service ini. Panduan dan rencana mundur: docs/deploy-pos-render.md
   - type: web
     name: 2m-sembako-api
-    runtime: python
+    runtime: docker
     plan: starter
-    buildCommand: pip install -r requirements.txt && alembic upgrade head
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    # Perubahan yang tidak menyentuh container tidak memicu deploy ulang. kiosk-web/ dan admin-pos-web/
+    # SENGAJA tidak diabaikan: dist-nya masih disajikan FastAPI sampai WP-14.
+    buildFilter:
+      ignoredPaths:
+        - pos/apps/web/**
+        - docs/**
+        - plan.md
+        - pos/*.md
     envVars:
+      # --- Website (FastAPI). Mulai WP-03 memakai user database web_app (docs/sql/wp03-2-role-database.sql) ---
       - key: DATABASE_URL
         sync: false
       - key: ADMIN_USERNAME
@@ -32,3 +45,68 @@ services:
       # --- Admin toko kiosk /admin-pos (lihat admin-pos-web/README.md); login pakai ADMIN_USERNAME/PASSWORD ---
       - key: ADMIN_SESSION_SECRET
         generateValue: true
+
+      # --- API POS (NestJS). Awalan POS_ dibuang oleh docker/entrypoint.sh dan HANYA diberikan ke proses POS;
+      #     FastAPI tidak menerima satu pun env POS_*. ---
+      # Session Pooler Supabase (port 5432, bukan Transaction pooler), user pos_app:
+      #   postgresql://pos_app.<ref-project>:<password>@<host-pooler>:5432/postgres?schema=pos&connection_limit=4&sslmode=require
+      - key: POS_DATABASE_URL
+        sync: false
+      - key: POS_SESSION_TTL_HOURS
+        value: "12"
+      - key: POS_LOGIN_MAX_ATTEMPTS
+        value: "5"
+      - key: POS_LOGIN_LOCK_MINUTES
+        value: "15"
+      - key: POS_SEED_ADMIN_USERNAME
+        sync: false
+      - key: POS_SEED_ADMIN_NAME
+        sync: false
+      - key: POS_SEED_ADMIN_PASSWORD
+        sync: false
+      - key: POS_SEED_DEMO_USERS
+        value: "false"
+      - key: POS_PAYMENT_PROVIDER
+        value: manual
+      - key: POS_MANUAL_QRIS_IMAGE_URL
+        sync: false
+      # URL static site 2m-pos-web, mis. https://2m-pos-web.onrender.com (tanpa garis miring di akhir).
+      - key: POS_CORS_ORIGINS
+        sync: false
+
+  # Bagian depan POS (kasir, back office, kiosk): ekspor statis Next.js, gratis.
+  # /api/* diteruskan ke API POS di service 2m-sembako-api. Cookie sesi POS milik domain static site ini.
+  - type: web
+    name: 2m-pos-web
+    runtime: static
+    buildCommand: cd pos && npm ci --workspace apps/web --include-workspace-root=false --no-audit --no-fund && npm run build -w apps/web
+    staticPublishPath: ./pos/apps/web/out
+    buildFilter:
+      paths:
+        - pos/apps/web/**
+        - pos/package*.json
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://2msembako.id/pos-api/*
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex, nofollow
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate

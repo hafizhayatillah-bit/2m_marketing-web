@@ -1,0 +1,40 @@
+# Konteks build untuk Dockerfile root (service Render 2m-sembako-api).
+# Rahasia tidak boleh masuk image.
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+
+# Git, editor, log, cache
+.git
+.vscode
+.claude
+.pytest_cache
+**/__pycache__
+**/*.pyc
+*.log
+venv
+
+# Salinan rujukan lokal (bukan bagian repo)
+2m-sembako-pos
+web2m-kiosk
+
+# Artefak dan dependensi build
+**/node_modules
+**/.next
+**/dist
+!kiosk-web/dist
+!admin-pos-web/dist
+**/*.tsbuildinfo
+pos/apps/web/out
+
+# Tidak dipakai container (static site POS dibangun terpisah oleh Render)
+pos/apps/web
+docs
+laporan
+data-konteks
+tests
+tools
+customer-web-standalone
+admin-web-products

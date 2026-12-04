@@ -16,6 +16,14 @@ Setiap perubahan kita di `pos/` dicatat singkat di bagian "Perubahan kita" di ba
   - Skrip `db:push` diganti `db:migrate` (migrate dev) dan `db:deploy` (migrate deploy), di root dan `apps/api`. `pg` dinaikkan ke `^8.23.0` (butuh `onConnect`).
   - `docker-compose.yml` dan `.env.example`: `DATABASE_URL` memakai `?schema=pos`. README: bagian "Database (Supabase, schema `pos`)".
   - Saat menyamakan dengan versi manager: perubahan `schema.prisma` dari manager harus dibuatkan migrasi baru di sini (`npm run db:migrate -- --name <nama>`). Jangan pakai `db push`.
+- WP-03: web POS jadi **ekspor statis** (static site Render), API POS jalan di container website (`Dockerfile` root, bukan `apps/api/Dockerfile`).
+  - `apps/web/next.config.ts`: `output: 'export'`, `trailingSlash: true`, `images.unoptimized` saat build. `rewrites()` hanya saat `next dev`; `headers()` dipindah ke `render.yaml` root (static site). `output: 'standalone'` dan `outputFileTracingRoot` dihapus.
+  - `apps/web/src/app/page.tsx`: `redirect('/dashboard')` server diganti `router.replace` di browser.
+  - `apps/web/src/app/(admin)/[...slug]/page.tsx` dihapus, diganti `apps/web/src/app/not-found.tsx` (pesan "Halaman tidak ditemukan" yang sama). Semua menu sudah punya halaman sendiri, jadi cabang "segera hadir" tidak dipakai.
+  - Baru `apps/web/src/lib/pathname.ts`: `usePathname` tanpa garis miring di akhir (karena `trailingSlash`). Tujuh file memakai ini, bukan `next/navigation`: `(admin)/layout.tsx`, `(admin)/master/barang/page.tsx`, `not-found.tsx`, `components/crud.tsx`, `components/navigation-progress.tsx`, `components/sidebar.tsx`, `lib/session.tsx`. **Halaman baru dari manager yang memakai `usePathname` harus diarahkan ke `@/lib/pathname` juga**, kalau tidak menu aktif dan hak akses menu tidak cocok.
+  - `apps/web/Dockerfile`: build ekspor lalu disajikan Caddy (`apps/web/Caddyfile`, `/api/*` diteruskan ke API). Hanya untuk docker-compose/uji lokal. `docker-compose.yml`: build args web dihapus.
+  - `apps/api/src/main.ts`: host dari env `HOST` (bawaan tetap `0.0.0.0`); di container Render `127.0.0.1`.
+  - `next start` tidak bisa dipakai lagi untuk build produksi lokal; pakai `docker compose up --build` atau sajikan `apps/web/out/` dengan proxy `/api`.
 
 ## Rujukan: `render.yaml` POS lama (untuk WP-03)
 - Database `2m-sembako-db` (free, singapore) -> **tidak dipakai**, kita pakai Supabase.
