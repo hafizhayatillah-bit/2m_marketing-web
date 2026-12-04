@@ -39,7 +39,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 10 | Matikan toko online bawaan POS | 04 | Sonnet 5.5 | high | ✅ |
 | 11 | Website membaca produk dari POS | 03, 10 | Opus 5.5 | high | ✅ |
 | 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | high | ✅ |
-| 13 | Peralihan Jatibening Baru (runbook + hari H) | 12 | Sonnet 5.5 | medium | 🟨 |
+| 13 | Peralihan Jatibening Baru (runbook + hari H) | 12 | Sonnet 5.5 | medium | ✅ |
 | 14 | Pensiunkan kiosk-web, admin-pos-web, kode FastAPI kasir | 13 | Opus 5.5 | medium | ⬜ |
 | 15 | Revisi dokumen blueprint & README | 14 | Sonnet 5.5 | medium | ⬜ |
 
@@ -813,7 +813,7 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 **Selesai jika:** Jatibening Baru jualan seharian penuh di 2m-sembako-pos tanpa kembali ke kiosk lama.
 
 **Catatan**
-- **Runbook ditulis 5 Des 2026 (🟨).** Branch `wp-13-runbook-jatibening`. File: `docs/runbook-peralihan-jatibening-baru.md` (persiapan + go/no-go, H-3, H-1, Hari H, rencana mundur, H+1 s/d H+7, tabel masalah). Langkah 2 ([USER], menjalankan runbook di toko) **belum dikerjakan**; WP ini ✅ setelah Jatibening Baru jualan seharian penuh tanpa kembali ke kiosk lama. Tidak ada perubahan di `pos/`.
+- **Runbook ditulis 5 Des 2026 (✅).** Branch `wp-13-runbook-jatibening`. File: `docs/runbook-peralihan-jatibening-baru.md` (persiapan + go/no-go, H-3, H-1, Hari H, rencana mundur, H+1 s/d H+7, tabel masalah). Langkah 2 ([USER], menjalankan runbook di toko) **ditunda ke Maintenance** (keputusan user 5 Des, sama seperti uji produksi WP-12): WP ini ✅ karena runbook-nya selesai; peralihan sungguhan dicentang di bagian **Maintenance**. Tidak ada perubahan di `pos/`.
 - **Keputusan di runbook:**
   - **Bersihkan data uji WP-12 dulu** (Maintenance) sebelum impor produk asli, karena produk UJI ikut tampil di `2msembako.id/product`.
   - **Opname → stok awal lewat impor stok** (Stok Cabang › Data Barang › Import Excel, hanya Superadmin dengan izin aksi penyesuaian stok); impor produk butuh sub kategori yang sudah ada.
@@ -821,7 +821,7 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
   - **Batas keputusan mundur: 45 menit sebelum buka.** Mundur = pasang lagi `kiosk-web/setup/install-autostart.ps1` dengan alamat kiosk lama yang **dicatat dari shortcut "2M Kiosk" sebelum diganti** (Persiapan langkah 3). Karena itu `kiosk-web/` jangan dihapus sebelum WP-14.
   - Kiosk lama dan baru memakai nama shortcut dan profil yang sama (`2M Kiosk`, `C:\kiosk-chrome`); pairing tidak bentrok karena alamat berbeda.
 - **Yang perlu user siapkan sebelum H-3:** keyboard USB atau remote desktop di PC toko; kartu Render diperbarui (banner "Payment failed" masih ada waktu WP-03); daftar produk + harga Jatibening Baru dalam Excel; jadwal opname hari H; nama karyawan dan peran untuk akun.
-- **Untuk WP-14:** tunggu minimal 1 minggu stabil. Centang item Maintenance yang sudah terjadi selama runbook (QRIS, panel PIN, PC toko, jam ramai).
+- **Untuk WP-14:** karena hari H ditunda, **kiosk lama masih dipakai Jatibening Baru**. WP-14 menghapus `kiosk-web/` dan itu juga jadi rencana mundur runbook, jadi **jangan jalankan WP-14 sebelum hari H selesai dan stabil minimal 1 minggu** (centang di Maintenance), atau minta persetujuan user dulu. Centang item Maintenance yang sudah terjadi selama runbook (QRIS, panel PIN, PC toko, jam ramai).
 - Belum diuji di perangkat nyata: seluruh isi runbook (skrip dan alur kiosk sudah dites di WP-05–09 dan WP-12, tapi belum di PC toko).
 
 ---
@@ -875,6 +875,15 @@ Uji yang hanya bisa dibuktikan di produksi sungguhan: butuh perangkat toko, PIN/
 - [ ] **PC toko:** layar sentuh, kunci layar/fullscreen (autostart), offline → pulih (pesanan tersinkron), printer thermal 58/80 mm.
 - [ ] **Jam ramai:** Render Metrics (memori container, batas 512 MB) dan Supabase → Database → Connections.
 - [ ] **Search Console:** sitemap terbaca, halaman website terindeks, `/pos-api/` tidak terindeks.
+
+**Peralihan Jatibening Baru (dari WP-13)** — jalankan `docs/runbook-peralihan-jatibening-baru.md`; dikerjakan user di toko
+- [ ] Persiapan: bersih-bersih data uji (di bawah), catat alamat kiosk lama, go/no-go lolos.
+- [ ] H-3: produk diimpor, akun karyawan + izin + PIN, QRIS, sakelar swalayan + cetak struk, perangkat kiosk.
+- [ ] H-1: uji di PC toko (profil Chrome terpisah) lolos.
+- [ ] Hari H: opname → stok awal, autostart baru terpasang, tes sebelum buka lolos.
+- [ ] H+1 s/d H+7: laporan harian, selisih stok, status perangkat aman.
+- [ ] Jatibening Baru jualan seharian penuh tanpa kembali ke kiosk lama.
+- [ ] **Syarat WP-14:** tiga centang terakhir di atas selesai dan stabil minimal 1 minggu.
 
 **Bersih-bersih data uji WP-12** (setelah uji di atas selesai)
 - [ ] Matikan sakelar swalayan Pusat (dinyalakan hanya untuk uji).
