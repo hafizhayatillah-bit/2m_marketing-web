@@ -42,6 +42,14 @@ Setiap perubahan kita di `pos/` dicatat singkat di bagian "Perubahan kita" di ba
   - `kiosk/page.tsx`: `kfetch` memberi status 0 saat jaringan putus (pesan "Tidak ada koneksi internet"). Ping tiap 60 detik dan katalog berkala (60 dtk kosong / 15 dtk ada isi; isi keranjang dipotong kalau stok turun) untuk **semua cabang**. Khusus swalayan: SW dipasang, katalog disimpan, pita "Offline" + tombol bayar dikunci, layar "Kiosk sedang offline" kalau belum ada katalog sama sekali, coba ulang tiap 10 detik. Unpair juga menghapus `kiosk-katalog`. Foto produk yang gagal dimuat (mis. offline, karena `/api/img` tidak di-cache) disembunyikan, jadi yang tampil kotak warna, bukan ikon gambar rusak.
   - `preview.css`: `.kofl` (pita offline), `.koffline`.
   - Tes: `apps/api/test/kiosk-offline.test.ts`.
+- WP-07: **cetak struk otomatis** di kiosk. Satu migrasi baru.
+  - Migrasi `apps/api/prisma/migrations/20261204120000_kiosk_paper_mm`: kolom `KioskDevice.paperMm` (INTEGER, bawaan 58).
+  - `store-rules.ts`: `StoreCfg.cetakStrukKiosk`; `storeFor()` memberi nilai `swalayan` kalau belum pernah diatur (bukan boolean). Baru `PAPER_MM`, `paperMmOf()` (selain 80 = 58).
+  - `commerce.service.ts`: `kioskConfig()` dan `pair()` ikut mengembalikan `cetakStruk` + `paperMm` (config juga `branchAddress`, `branchPhone`). `listDevices()` menyertakan `paperMm`; `renameDevice()` menerima `paperMm`. `view()` menambahkan `name` produk ke setiap baris `items` dan `paidAt` ke `payment` (untuk struk).
+  - `commerce.module.ts`: `POST /commerce/devices/:id/rename` menerima `paperMm`.
+  - Web: baru `lib/kiosk-struk-rules.ts` (murni: `perluCetak`, `strukData`, `strukKey`, `lunas`) dan `components/kiosk-struk.tsx` (struk tata letak THERMAL kasir + logo, portal ke `body`, `@page` sesuai lebar). `kiosk-mode.tsx`: `KioskMode` + `cetakStruk`, `paperMm`, `branchAddress`, `branchPhone`, fungsi `toKioskMode()` (cadangan lama tetap terbaca). `kiosk/page.tsx`: setelah lunas → tandai `sessionStorage` `kiosk-struk:<nomor>` → render struk → `window.print()` sekali; teks "Struk sedang dicetak" di layar sukses; tidak cetak saat offline swalayan. `admin/toko/page.tsx`: sakelar "Cetak struk otomatis di kiosk" (field opsional, sengaja tidak ada di `DEF` supaya bawaan tetap ikut swalayan). `admin/kiosk/page.tsx`: pilihan "Lebar kertas struk" 58/80 mm dan keterangan di tabel.
+  - `preview.css`: `.kstruk` (tersembunyi di layar) dan `@media print` lewat `body.kstruk-cetak` saja.
+  - Tes: `apps/api/test/kiosk-struk.test.ts`, tambahan di `apps/api/test/store.test.ts`.
 
 ## Rujukan: `render.yaml` POS lama (untuk WP-03)
 - Database `2m-sembako-db` (free, singapore) -> **tidak dipakai**, kita pakai Supabase.

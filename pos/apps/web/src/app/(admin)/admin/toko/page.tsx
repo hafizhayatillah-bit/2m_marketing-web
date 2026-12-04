@@ -8,7 +8,8 @@ import { rp } from '@/lib/fmt';
 import { useSession } from '@/lib/session';
 import { FormDrawer, H3, IconBtn, Msg, PageTitle, Switch } from '@/components/ui';
 
-interface StoreCfg { online: boolean; kiosk: boolean; swalayan: boolean; ambil: boolean; antar: boolean; jam: string; minOrder: number; akses: 'Semua' | 'Hanya terdaftar' }
+// cetakStrukKiosk sengaja opsional dan tidak ada di DEF: selama belum diatur, nilainya ikut swalayan (API: store-rules.ts).
+interface StoreCfg { online: boolean; kiosk: boolean; swalayan: boolean; cetakStrukKiosk?: boolean; ambil: boolean; antar: boolean; jam: string; minOrder: number; akses: 'Semua' | 'Hanya terdaftar' }
 interface Zone { id: string; branchId: string; name: string; fee: number; freeAbove: number }
 interface Banner { id: string; title: string; text: string; active: boolean }
 interface Pay { provider: 'manual' | 'midtrans' | 'xendit'; manualQrisUrl: string; midtrans: { env: 'sandbox' | 'production'; serverKey: string; clientKey: string; serverKeySet: boolean }; xendit: { secretKey: string; secretKeySet: boolean; callbackTokenSet: boolean }; webhooks: { midtrans: string; xendit: string } }
@@ -109,6 +110,7 @@ export default function PengaturanTokoPage() {
         {sw('online', 'Toko online (E-commerce)', 'Pembeli bisa memesan dan membayar dari HP')}
         {sw('kiosk', 'Kiosk self-order', 'Pelanggan pesan sendiri di layar kiosk toko')}
         {me.role === 'SUPERADMIN' && sw('swalayan', 'Kiosk swalayan (tanpa petugas)', 'Kunci layar, offline, cetak struk, dan PIN staf. Hanya Superadmin.')}
+        <div className="row between" style={{ padding: '8px 0', borderTop: '1px solid var(--line)', flexWrap: 'nowrap' }}><span style={{ minWidth: 0 }}><b>Cetak struk otomatis di kiosk</b><br /><span className="hint">Struk tercetak sendiri setelah lunas. Bawaan ikut kiosk swalayan. Lebar kertas diatur per perangkat di Perangkat Kiosk.</span></span><Switch checked={c.cetakStrukKiosk ?? c.swalayan} onChange={(v) => setC({ cetakStrukKiosk: v }, `Cetak struk otomatis ${v ? 'aktif' : 'nonaktif'}`)} /></div>
         {sw('ambil', 'Ambil di toko', 'Pembeli mengambil pesanan yang sudah disiapkan')}
         {sw('antar', 'Antar ke alamat', 'Ongkos kirim mengikuti zona di bawah')}
         <div className="grid2" style={{ marginTop: 10 }}>

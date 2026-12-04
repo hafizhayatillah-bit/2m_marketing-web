@@ -40,7 +40,7 @@ export class KioskController {
   constructor(private readonly c: CommerceService) {}
   @Throttle({ default: { limit: 30, ttl: 60_000 } }) @Post('pair') @HttpCode(200)
   pair(@Ip() ip: string, @Body(new ZodPipe(pairSchema)) b: z.infer<typeof pairSchema>) { return this.c.pair(ip, b.code); }
-  /** Mode kiosk cabang perangkat ini: `{ swalayan, branchName, storeName }`. */
+  /** Mode kiosk cabang perangkat ini: `{ swalayan, branchName, storeName, cetakStruk, paperMm, branchAddress, branchPhone }`. */
   @Get('config') config(@Headers('x-kiosk-token') t: string) { return this.c.kioskConfig(t); }
   /** Sinyal hidup tiap 60 detik: memperbarui `lastSeenAt` supaya kiosk yang diam tetap terlihat Online. */
   @Post('ping') @HttpCode(200) ping(@Headers('x-kiosk-token') t: string) { return this.c.kioskPing(t); }
@@ -95,7 +95,7 @@ export class CommerceAdminController {
   @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('orders/:id/delete') delOrder(@CurrentUser() u: SessionUser, @Param('id') i: string) { return this.c.deleteOrder(u, i); }
   @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('orders/:id/refunded') refunded(@CurrentUser() u: SessionUser, @Param('id') i: string) { return this.c.refundDone(u, i); }
   @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('devices/:id/delete') delDevice(@CurrentUser() u: SessionUser, @Param('id') i: string) { return this.c.deleteDevice(u, i); }
-  @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('devices/:id/rename') renDevice(@CurrentUser() u: SessionUser, @Param('id') i: string, @Body() b: { name?: string; branchId?: string }) { return this.c.renameDevice(u, i, { name: typeof b?.name === 'string' ? b.name.trim().slice(0, 60) : undefined, branchId: typeof b?.branchId === 'string' ? b.branchId : undefined }); }
+  @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('devices/:id/rename') renDevice(@CurrentUser() u: SessionUser, @Param('id') i: string, @Body() b: { name?: string; branchId?: string; paperMm?: number | string }) { return this.c.renameDevice(u, i, { name: typeof b?.name === 'string' ? b.name.trim().slice(0, 60) : undefined, branchId: typeof b?.branchId === 'string' ? b.branchId : undefined, paperMm: b?.paperMm === undefined || b.paperMm === '' ? undefined : Number(b.paperMm) }); }
   @Roles('SUPERADMIN', 'KEPALA_CABANG') @Patch('orders/:id')
   move(@CurrentUser() u: SessionUser, @Param('id') i: string, @Body(new ZodPipe(moveSchema)) b: z.infer<typeof moveSchema>) { return this.c.moveOrder(u, i, b.to, b.note); }
   @Roles('SUPERADMIN', 'KEPALA_CABANG') @Post('orders/:id/confirm-payment') confirm(@CurrentUser() u: SessionUser, @Param('id') i: string) { return this.c.confirmManual(u, i); }

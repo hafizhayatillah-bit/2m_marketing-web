@@ -4,15 +4,17 @@ import { ProdImg } from '@/components/prod-img';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { rp } from '@/lib/fmt';
 import { kunciKiosk } from '@/lib/kiosk-kunci';
-import { clearKioskConfig, KioskModeProvider, saveKioskConfig, useKioskMode } from '@/lib/kiosk-mode';
+import { clearKioskConfig, KioskModeProvider, saveKioskConfig, toKioskMode, useKioskMode } from '@/lib/kiosk-mode';
+import { KioskStruk } from '@/components/kiosk-struk';
+import { perluCetak, strukData, strukKey, type StrukItem } from '@/lib/kiosk-struk-rules';
 import { bacaKatalog, hapusKatalog, pasangSwKiosk, simpanKatalog } from '@/lib/kiosk-offline';
 import { dianggapOffline, jedaKatalog, PING_MS, potongKeranjang } from '@/lib/kiosk-offline-rules';
 
 interface Unit { unitName: string; conversion: number; price: number; available: number }
 interface Prod { id: string; code: string; name: string; img?: string | null; category: string; units: Unit[] }
 interface CartLine { productId: string; name: string; img?: string | null; unit: Unit; qty: number }
-interface Order { number: string; status: string; total: number; payment: { status: string; qrUrl: string | null; provider: string } | null; expiresAt: string }
-interface Pairing { token: string; deviceName: string; branchName: string; swalayan?: boolean }
+interface Order { number: string; status: string; total: number; subtotal?: number; deliveryFee?: number; items?: StrukItem[]; createdAt?: string; payment: { status: string; qrUrl: string | null; provider: string; paidAt?: string | null } | null; expiresAt: string }
+interface Pairing { token: string; deviceName: string; branchName: string; swalayan?: boolean; cetakStruk?: boolean; paperMm?: number }
 
 const KEY = 'kiosk-pairing';
 const IDLE_MS = 90_000;
@@ -47,9 +49,9 @@ export default function KioskPage() {
   }, []);
   if (!ready) return null;
   const unpair = () => { try { localStorage.removeItem(KEY); } catch { /* abaikan */ } clearKioskConfig(); hapusKatalog(); setPair(null); };
-  if (!pair) return <PairScreen onDone={(p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* abaikan */ } saveKioskConfig({ swalayan: p.swalayan === true, branchName: p.branchName, storeName: '2M Sembako' }); setPair(p); }} />;
+  if (!pair) return <PairScreen onDone={(p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* abaikan */ } saveKioskConfig(toKioskMode(p)); setPair(p); }} />;
   return (
-    <KioskModeProvider token={pair.token} initial={{ swalayan: pair.swalayan === true, branchName: pair.branchName, storeName: '2M Sembako' }} onUnauthorized={unpair}>
+    <KioskModeProvider token={pair.token} initial={toKioskMode(pair)} onUnauthorized={unpair}>
       <Shop pair={pair} onUnpair={unpair} />
     </KioskModeProvider>
   );
@@ -193,6 +195,24 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
     if (order && order.status !== 'MENUNGGU_BAYAR') { const t = setTimeout(reset, order.status === 'SELESAI' ? 8000 : 6000); return () => clearTimeout(t); }
   }, [order, reset]);
 
+  // Cetak struk otomatis (WP-07): sekali per pesanan, ditandai di sessionStorage sebelum dicetak.
+  const [struk, setStruk] = useState<Order | null>(null);
+  const sudahCetak = (n: string) => { try { return sessionStorage.getItem(strukKey(n)) !== null; } catch { return false; } };
+  useEffect(() => {
+    if (!order || !perluCetak(order, mode.cetakStruk, offlineAktif, sudahCetak(order.number))) return;
+    try { sessionStorage.setItem(strukKey(order.number), String(Date.now())); } catch { /* tetap cetak sekali di sesi ini */ }
+    setStruk(order);
+  }, [order, mode.cetakStruk, offlineAktif]);
+  const dicetak = useRef<string | null>(null);
+  const cetakSekarang = useCallback(() => {
+    if (!struk || dicetak.current === struk.number) return;
+    dicetak.current = struk.number;
+    // beri waktu browser menata struk sebelum dialog cetak (atau --kiosk-printing langsung cetak)
+    setTimeout(() => { window.print(); }, 200);
+  }, [struk]);
+  const strukEl = struk && <KioskStruk d={strukData(struk)} mm={mode.paperMm} cabang={mode.branchName || pair.branchName} alamat={mode.branchAddress} telp={mode.branchPhone} onSiap={cetakSekarang} />;
+  useEffect(() => { if (!order) setStruk(null); }, [order]);
+
   const cats = useMemo(() => ['Semua', ...Array.from(new Set(prods.map((p) => p.category).filter(Boolean)))], [prods]);
   const shown = prods.filter((p) => (cat === 'Semua' || p.category === cat) && p.name.toLowerCase().includes(q.toLowerCase()));
   const total = cart.reduce((s, l) => s + l.unit.price * l.qty, 0);
@@ -242,7 +262,7 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
         <div className="kpick">
           {done ? (<>
             <span className="cfic pop" style={{ width: 84, height: 84, borderRadius: '50%', background: 'var(--success-50)', color: 'var(--success)', fontSize: 42, fontWeight: 800 }}>✓</span>
-            <h1 className="h1">Terima kasih!</h1><p className="muted" style={{ fontSize: 18, margin: 0 }}>Tunjukkan nomor ini di meja pengambilan:</p><span className="kcode">{order.number}</span>
+            <h1 className="h1">Terima kasih!</h1>{struk?.number === order.number && <p style={{ fontSize: 18, margin: 0, fontWeight: 700 }} role="status">Struk sedang dicetak. Ambil struk di printer.</p>}<p className="muted" style={{ fontSize: 18, margin: 0 }}>Tunjukkan nomor ini di meja pengambilan:</p><span className="kcode">{order.number}</span>
           </>) : order.status === 'MENUNGGU_BAYAR' ? (<>
             <div className="paytotal" style={{ width: 'min(640px,100%)' }}><span>Total</span><b>{rp(order.total)}</b></div>
             {order.payment?.qrUrl ? <img src={order.payment.qrUrl} alt="QRIS" className="qrbox kbig" style={{ display: 'block', width: 280, height: 280, objectFit: 'contain' }} /> : <div className="warnbox">QR belum tersedia. Mohon hubungi petugas.</div>}
@@ -252,6 +272,7 @@ function Shop({ pair, onUnpair }: { pair: Pairing; onUnpair: () => void }) {
             <h1 className="h1">{order.status === 'KEDALUWARSA' ? 'Waktu pembayaran habis' : 'Pembayaran tidak berhasil'}</h1><p className="muted" style={{ margin: 0 }}>Silakan ulangi belanja.</p>
           </>)}
         </div>
+        {strukEl}
       </div>
     );
   }

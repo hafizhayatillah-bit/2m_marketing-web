@@ -791,6 +791,8 @@ model KioskDevice {
   isActive    Boolean   @default(true)
   lastSeenAt   DateTime?
   pairedAt    DateTime?
+  /// Lebar kertas struk printer thermal perangkat ini (58 atau 80 mm). WP-07.
+  paperMm     Int       @default(58)
   createdAt   DateTime  @default(now())
 
   @@index([pairCodeHash])

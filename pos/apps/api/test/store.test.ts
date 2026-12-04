@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ForbiddenException } from '@nestjs/common';
-import { canChangeSwalayan, DEFAULT_STORE, storeFor, swalayanChanges } from '../src/commerce/store-rules';
+import { canChangeSwalayan, DEFAULT_STORE, paperMmOf, storeFor, swalayanChanges } from '../src/commerce/store-rules';
 import { CommerceAdminController, KioskController } from '../src/commerce/commerce.module';
 import { IS_PUBLIC, ROLES_KEY } from '../src/common/decorators';
 import type { SessionUser } from '../src/auth/session-user';
@@ -85,18 +85,46 @@ test('kiosk Jatibening Baru menerima swalayan true, kiosk cabang lain false', as
   const { CommerceService } = await import('../src/commerce/commerce.service');
   const { hashCode } = await import('../src/commerce/commerce-rules');
   const devices = { [hashCode('tok-jb')]: JB, [hashCode('tok-pusat')]: PUSAT } as Record<string, string>;
-  const shopStore = { branches: { [JB]: { ...DEFAULT_STORE, swalayan: true }, [PUSAT]: { ...DEFAULT_STORE } } };
+  // JB: cetak struk belum pernah diatur → ikut swalayan (true). Pusat: setelan lengkap lama.
+  const { cetakStrukKiosk: _c, ...lama } = DEFAULT_STORE;
+  const shopStore = { branches: { [JB]: { ...lama, swalayan: true }, [PUSAT]: { ...lama } } };
   const prisma = {
-    kioskDevice: { findUnique: async ({ where }: { where: { tokenHash: string } }) => (devices[where.tokenHash] ? { id: `d-${devices[where.tokenHash]}`, branchId: devices[where.tokenHash], isActive: true, lastSeenAt: new Date() } : null) },
-    branch: { findUniqueOrThrow: async ({ where }: { where: { id: string } }) => ({ name: where.id === JB ? '2M Sembako - Jatibening Baru' : '2M Sembako - Pusat' }) },
+    kioskDevice: { findUnique: async ({ where }: { where: { tokenHash: string } }) => (devices[where.tokenHash] ? { id: `d-${devices[where.tokenHash]}`, branchId: devices[where.tokenHash], isActive: true, lastSeenAt: new Date(), paperMm: devices[where.tokenHash] === JB ? 80 : 58 } : null) },
+    branch: { findUniqueOrThrow: async ({ where }: { where: { id: string } }) => ({ name: where.id === JB ? '2M Sembako - Jatibening Baru' : '2M Sembako - Pusat', address: where.id === JB ? 'Jl. Contoh 1' : null, phone: null }) },
     setting: {
       findMany: async () => [{ key: 'shop_store', value: shopStore }],
       findUnique: async () => ({ value: '2M Sembako' }),
     },
   };
   const svc = new CommerceService(prisma as never, {} as never, {} as never);
-  assert.deepEqual(await svc.kioskConfig('tok-jb'), { swalayan: true, branchName: '2M Sembako - Jatibening Baru', storeName: '2M Sembako' });
-  assert.deepEqual(await svc.kioskConfig('tok-pusat'), { swalayan: false, branchName: '2M Sembako - Pusat', storeName: '2M Sembako' });
+  assert.deepEqual(await svc.kioskConfig('tok-jb'), { swalayan: true, branchName: '2M Sembako - Jatibening Baru', storeName: '2M Sembako', cetakStruk: true, paperMm: 80, branchAddress: 'Jl. Contoh 1', branchPhone: '' });
+  assert.deepEqual(await svc.kioskConfig('tok-pusat'), { swalayan: false, branchName: '2M Sembako - Pusat', storeName: '2M Sembako', cetakStruk: false, paperMm: 58, branchAddress: '', branchPhone: '' });
   await assert.rejects(svc.kioskConfig('salah'), /tidak dikenali/);
   await assert.rejects(svc.kioskConfig(undefined), /belum dipasangkan/);
+});
+
+// ---------- WP-07: cetak struk otomatis + lebar kertas ----------
+
+test('cetak struk kiosk: bawaan ikut swalayan', () => {
+  assert.equal(storeFor(undefined, JB).cetakStrukKiosk, false);
+  assert.equal(storeFor({ branches: { [JB]: { swalayan: true } } }, JB).cetakStrukKiosk, true);
+  assert.equal(storeFor({ branches: { [PUSAT]: { kiosk: true } } }, PUSAT).cetakStrukKiosk, false);
+});
+
+test('cetak struk kiosk: bisa diatur per cabang, lepas dari swalayan', () => {
+  // cabang non-swalayan menyalakan cetak struk
+  assert.equal(storeFor({ branches: { [PUSAT]: { swalayan: false, cetakStrukKiosk: true } } }, PUSAT).cetakStrukKiosk, true);
+  // swalayan tapi cetak dimatikan
+  assert.equal(storeFor({ branches: { [JB]: { swalayan: true, cetakStrukKiosk: false } } }, JB).cetakStrukKiosk, false);
+  // nilai bukan boolean = belum diatur → ikut swalayan
+  assert.equal(storeFor({ branches: { [JB]: { swalayan: true, cetakStrukKiosk: 'tidak' } } }, JB).cetakStrukKiosk, true);
+});
+
+test('lebar kertas struk: hanya 58 atau 80, bawaan 58', () => {
+  assert.equal(paperMmOf(80), 80);
+  assert.equal(paperMmOf('80'), 80);
+  assert.equal(paperMmOf(58), 58);
+  assert.equal(paperMmOf(undefined), 58);
+  assert.equal(paperMmOf(100), 58);
+  assert.equal(paperMmOf('abc'), 58);
 });
