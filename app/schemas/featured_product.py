@@ -1,13 +1,11 @@
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 
 class FeaturedProductPublicOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: int
-    product_id: int
+    product_code: str
     name: str
     image_url: Optional[str] = None
     position: int

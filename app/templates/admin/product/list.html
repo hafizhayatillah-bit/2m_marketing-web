@@ -1,41 +1,17 @@
 {% extends "admin/base.html" %}
 
 {% block content %}
-<div class="flex justify-between items-center mb-6">
-    <h2 class="text-2xl font-semibold">Daftar Produk</h2>
-    <a href="/admin/products/create" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">Tambah Produk</a>
-</div>
+<h2 class="text-2xl font-semibold mb-6">Produk</h2>
 
-<table class="w-full text-left border-collapse">
-    <thead>
-        <tr class="bg-gray-200">
-            <th class="p-3 border">Nama</th>
-            <th class="p-3 border">Kategori</th>
-            <th class="p-3 border">Status</th>
-            <th class="p-3 border">Aksi</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% for product in products %}
-        <tr>
-            <td class="p-3 border">{{ product.name }}</td>
-            <td class="p-3 border">{{ product.category }}</td>
-            <td class="p-3 border">{{ "Aktif" if product.is_active else "Nonaktif" }}</td>
-            <td class="p-3 border space-x-2 whitespace-nowrap">
-                <a href="/admin/products/{{ product.id }}/edit" class="text-blue-600 hover:underline">Edit</a>
-                <form action="/admin/products/{{ product.id }}/toggle-active" method="POST" class="inline">
-                    <button type="submit" class="text-amber-600 hover:underline">{{ "Nonaktifkan" if product.is_active else "Aktifkan" }}</button>
-                </form>
-                <form action="/admin/products/{{ product.id }}/delete" method="POST" class="inline" onsubmit="return confirm('Yakin hapus produk ini?')">
-                    <button type="submit" class="text-red-600 hover:underline">Hapus</button>
-                </form>
-            </td>
-        </tr>
-        {% else %}
-        <tr>
-            <td colspan="4" class="p-3 border text-center text-gray-500">Belum ada data produk.</td>
-        </tr>
-        {% endfor %}
-    </tbody>
-</table>
+<div class="max-w-2xl p-4 rounded border border-blue-200 bg-blue-50 text-blue-900">
+    <p class="font-semibold text-lg">Produk dikelola di 2m-sembako-pos</p>
+    <p class="mt-2">
+        Halaman Produk di website menampilkan produk aktif dari 2m-sembako-pos. Tambah atau ubah nama, kategori,
+        deskripsi, dan foto produk lewat back office POS: <strong>Data Master › Master Barang</strong>.
+        Perubahan tampil di website paling lama 5 menit kemudian.
+    </p>
+    <p class="mt-2">
+        Produk unggulan di beranda tetap diatur di <a href="/admin/featured-products/" class="underline">Featured Products</a>.
+    </p>
+</div>
 {% endblock %}

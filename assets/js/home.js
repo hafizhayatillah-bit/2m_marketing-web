@@ -147,7 +147,7 @@ const FEATURED_PAGE_TRANSITION_MS = 250; // how long the outgoing cards get to f
 function featuredProductCardMarkup(item, indexInFullList) {
   const isLazy = indexInFullList >= FEATURED_LAZY_LOAD_START_INDEX; 
   return `
-    <a href="/product?id=${encodeURIComponent(item.product_id)}"
+    <a href="/product?code=${encodeURIComponent(item.product_code)}"
        class="group featured-product-card flex flex-col bg-white rounded-2xl md:rounded-3xl overflow-hidden border-2 border-ink/10 shadow-sm transition-all duration-300 hover:-translate-y-2 hover:shadow-xl hover:shadow-primary/10 hover:border-primary/30 cursor-pointer opacity-0 -translate-y-1 h-full">
       
       <!-- 1. Kontainer Gambar (padded, contain agar tidak terpotong) -->

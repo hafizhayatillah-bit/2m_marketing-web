@@ -1,12 +1,13 @@
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 
 class ProductOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    """Produk untuk website, dari katalog 2m-sembako-pos (WP-11). `id` = `code` = kode barang POS."""
 
-    id: int
+    id: str
+    code: str
     name: str
     description: Optional[str] = None
     image_url: Optional[str] = None

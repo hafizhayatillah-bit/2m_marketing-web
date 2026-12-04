@@ -75,6 +75,10 @@ Setiap perubahan kita di `pos/` dicatat singkat di bagian "Perubahan kita" di ba
   - `toko/page.tsx`: "Belum tersedia" kalau `/shop/settings` gagal (404) atau `enabled` false; sebelum itu "Memuat…" (bukan layar toko).
   - Disembunyikan selama toko mati: `admin/toko/page.tsx` (tombol "Buka toko online", sakelar Toko online/Ambil/Antar, Jam layanan, Minimal belanja, Siapa boleh belanja, Zona ongkir, Banner; judul jadi "Pengaturan Kiosk & Pembayaran"), `transaksi/pesanan/page.tsx` (judul "Pesanan dari kiosk", tombol toko online, filter channel), `toko-online/katalog/page.tsx` (judul "Katalog Kiosk", kolom Toko online; aksi massal hanya mengubah `kiosk`), `admin/cabang/page.tsx` (kolom dan bagian Toko online di form; `PATCH /commerce/branches/:id/geo` tidak dipanggil), `master/pengaturan/page.tsx` (`shop_delivery_flat`, `shop_free_delivery_above`, `shop_ecom_buffer`, `ttl_online`; `shop_enabled` tetap tampil). `kasir/page.tsx`: teks petunjuk QRIS memakai nama menu baru.
   - Tes: `apps/api/test/shop-off.test.ts`.
+- WP-11: **produk publik untuk website marketing**. Tanpa migrasi Prisma; web POS tidak diubah.
+  - Baru `apps/api/src/public/public-products.module.ts` (`PublicProductsModule`, didaftarkan di `app.module.ts`): `GET /api/public/products`, `@Public()`, batas laju 60/menit, `Cache-Control: public, max-age=300`. Controller sendiri, **bukan** di `ShopController`, jadi tidak ikut `shop_enabled`.
+  - Isi: produk `isActive` saja, `[{ code, name, description, image_url, category }]`, urut kategori lalu nama. `category` = nama kategori induk (cadangan: sub kategori, lalu "Lainnya"). `image_url` = `/api/img/product/<id>?v=<updatedAt>` (sama dengan katalog kiosk, lewat `productImages()`), atau `null`. Kolom diambil dengan `select` eksplisit: tanpa harga, modal, stok, barcode, satuan, atau data cabang.
+  - Tes: `apps/api/test/public-products.test.ts`.
 
 ## Rujukan: `render.yaml` POS lama (untuk WP-03)
 - Database `2m-sembako-db` (free, singapore) -> **tidak dipakai**, kita pakai Supabase.

@@ -37,7 +37,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 08 | Panel PIN staf di kiosk (#4) + lepas pairing pakai PIN (#11) | 04 | Opus 5.5 | high | ✅ |
 | 09 | UX kiosk semua cabang (#6, #7, #8, #10, #12) | 01 | Sonnet 5.5 | high | ✅ |
 | 10 | Matikan toko online bawaan POS | 04 | Sonnet 5.5 | high | ✅ |
-| 11 | Website membaca produk dari POS | 03, 10 | Opus 5.5 | high | ⬜ |
+| 11 | Website membaca produk dari POS | 03, 10 | Opus 5.5 | high | 🟨 |
 | 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | high | ⬜ |
 | 13 | Peralihan Jatibening Baru (runbook + hari H) | 12 | Sonnet 5.5 | medium | ⬜ |
 | 14 | Pensiunkan kiosk-web, admin-pos-web, kode FastAPI kasir | 13 | Opus 5.5 | medium | ⬜ |
@@ -677,6 +677,38 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 - Lokal: website menampilkan produk dari POS lokal; produk unggulan muncul berdasarkan kode; mematikan POS tidak membuat website error.
 - `pytest` dan `npm test` lolos.
 - Setelah deploy: halaman produk di website produksi menampilkan produk POS.
+
+**Catatan**
+- **Lokal selesai 4 Des 2026 (🟨: tinggal cek setelah deploy).** Branch `wp-11-website-produk-pos`. Rincian file POS di `pos/ASAL.md`. Satu migrasi Alembic baru, tanpa migrasi Prisma, web POS tidak diubah.
+- **Yang dibuat:**
+  - **POS:** `GET /api/public/products` (`pos/apps/api/src/public/public-products.module.ts`), controller sendiri dengan `@Public()`, batas laju 60/menit, `Cache-Control: public, max-age=300`. Isi: produk aktif `{ code, name, description, image_url, category }`, tanpa harga/modal/stok (kolom diambil dengan `select` eksplisit).
+  - **FastAPI:** baru `app/services/pos_catalog.py`. Memanggil `INTERNAL_POS_API_URL` (bawaan `http://127.0.0.1:4000/api`) dengan `urllib` bawaan Python (tanpa dependensi baru), batas waktu 3 detik, cache memori 5 menit. Gagal: pakai cache terakhir; tanpa cache: daftar kosong + log `ERROR`; setelah gagal POS baru dicoba lagi 30 detik kemudian, supaya pengunjung tidak menunggu timeout. `/api/v1/public/products` membaca dari sini (tidak menyentuh tabel `products` lagi).
+  - **Produk unggulan:** migrasi `b2d4f6a8c013` menghapus isi `featured_products` (demo), membuang `product_id` (FK ikut hilang) dan menambah `product_code` (string 64). `/api/v1/public/featured-products` menggabungkan dengan katalog POS lewat kode; kode yang tidak ada atau nonaktif di POS dilewati, dan `total` = jumlah setelah digabung. Admin Featured Products memilih dari daftar produk POS (dikelompokkan per kategori, kode ikut tampil); kode yang tidak ada di POS ditolak (400).
+  - **Admin produk website:** `/admin/products/` hanya menampilkan "Produk dikelola di 2m-sembako-pos" (Data Master › Master Barang). Form tambah/ubah dialihkan ke halaman itu; POST tambah/ubah/hapus/aktif-nonaktif → 410. Router `admin_products`, template `admin/product/form.html`, dan tabel `products` tetap ada untuk WP-14 (tabel masih dipakai kiosk lama dan `/admin-pos`).
+  - `admin_pos.py` (hapus produk di admin kiosk lama) tidak lagi membaca `FeaturedProduct.product_id`.
+- **Keputusan:**
+  - **Bentuk respons website:** `id` sekarang **kode barang POS (string)**, ditambah field `code`. `product.js` tidak perlu diubah (hanya membandingkan `String(p.id)`). Di unggulan, `product_id` diganti `product_code`; tautan kartu beranda jadi `/product?code=<kode>` (halaman produk memang tidak membaca parameter ini, sama seperti dulu dengan `?id=`).
+  - **Kategori website = kategori induk POS** (mis. "Sembako", "Minuman & Susu"), bukan sub kategori seperti di kiosk, supaya cocok dengan ikon kategori di `product.js`. Nama kategori POS yang tidak ada di daftar ikon memakai ikon tag biasa.
+  - **Foto:** POS mengirim `/api/img/product/<id>?v=...`; FastAPI mengubahnya dengan `PUBLIC_POS_API_URL` (bawaan `/pos-api`) menjadi `/pos-api/img/product/...`, path relatif di domain yang sama (2msembako.id → Caddy → NestJS). Data URL tidak pernah dikirim ke browser.
+  - Setelan katalog kiosk (`shop_catalog`: sembunyikan per produk, judul/deskripsi khusus) **tidak** dipakai website; semua produk aktif tampil.
+  - `render.yaml` tidak diubah (bawaan sudah benar di container). `.env.example` website: `INTERNAL_POS_API_URL` dan `PUBLIC_POS_API_URL` untuk lokal.
+  - Tes website: baru `tests/test_pos_catalog.py`, `pytest.ini` (`python -m pytest` dari root), dan `requirements-dev.txt` (pytest + httpx, tidak ikut ke container).
+- **Verifikasi:**
+  - `python -m pytest`: 13 lolos (pemetaan, kolom internal tidak diteruskan, cache 5 menit, cache terakhir saat POS mati, daftar kosong tanpa cache, jeda 30 detik, respons rusak tidak menimpa cache, endpoint produk & unggulan lewat `TestClient`). `npm test` (POS): 122 lolos (4 baru di `public-products.test.ts`). `npm run build -w apps/api` lolos.
+  - **Lokal ujung-ke-ujung** (Postgres 17 sementara di Docker; Prisma `migrate deploy` + seed; Alembic; API POS `dist` di port 4011; website uvicorn): `GET /api/public/products` → 200, 3 produk aktif (produk nonaktif tidak ikut), tanpa harga/stok, header cache 5 menit, foto `image/png` 200; `/api/shop/catalog` tetap 404. Alembic `a7c9e1f3b582 → b2d4f6a8c013` dengan 1 baris unggulan lama: baris terhapus, kolom berganti, FK hilang; downgrade lalu upgrade lagi lolos.
+  - Browser: halaman Produk menampilkan produk POS per kategori induk. Admin: form unggulan berisi produk POS per kategori, 2 unggulan dibuat (303), kode asal → 400; daftar unggulan menampilkan nama + kode; edit memilih kode yang benar. `/admin/products/` menampilkan petunjuk; GET create/edit → 303 ke daftar; POST → 410. Beranda menampilkan 2 kartu unggulan (`/product?code=...`).
+  - **POS dimatikan:** dengan cache → produk & unggulan tetap tampil (200). Website di-restart saat POS mati (tanpa cache) → `/api/v1/public/products` 200 `[]`, unggulan `{"items":[],"total":0}`, halaman Produk "Belum ada produk tersedia saat ini", bagian unggulan tersembunyi, log "Katalog POS tidak bisa diambil ... belum ada cache". POS dinyalakan lagi → produk muncul lagi dalam ±3 detik.
+- **Belum dicek:**
+  - **Foto produk di lokal tidak tampil** di browser: helmet API POS mengirim `Cross-Origin-Resource-Policy: same-origin`, sedangkan di lokal website (port 8771) dan POS (4011) beda origin. Di produksi foto memakai path relatif `/pos-api/...` di domain yang sama, jadi seharusnya tampil; **cek di WP-12**. Header helmet tidak diubah (di luar lingkup).
+  - Belum di-deploy, jadi "halaman produk di website produksi menampilkan produk POS" belum dicek.
+- **[USER] saat deploy WP ini:**
+  - Migrasi `b2d4f6a8c013` jalan otomatis saat container start dan **menghapus semua baris `featured_products` di Supabase produksi** (data demo, keputusan #8). Setelah deploy, pilih ulang produk unggulan di `https://2msembako.id/admin/featured-products/`. Sampai diisi, bagian Produk Unggulan di beranda tersembunyi.
+  - Halaman Produk website kosong sampai ada produk aktif di POS produksi (impor Excel lewat back office POS).
+  - Cek: `https://2msembako.id/pos-api/public/products` → 200 berisi produk tanpa harga; `https://2msembako.id/product` menampilkan produk dan fotonya.
+- **Untuk WP berikutnya:**
+  - WP-12: tambahkan ke checklist: foto produk tampil di `/product` dan beranda (header CORP), `/pos-api/public/products` tetap 200 walau `shop_enabled` mati, dan website tetap jalan saat proses NestJS mati.
+  - WP-14: hapus `admin_products.py`, `app/templates/admin/product/`, `app/services/product_images.py` (cek pemakaian di `admin_pos.py` dulu), tabel `products`, serta menu "Products" di `admin/base.html`.
+  - Saran (di luar lingkup): kalau nanti online shopping sendiri ada di domain lain dan butuh foto POS, longgarkan CORP khusus rute `/api/img/product/*` ke `cross-origin`.
 
 ---
 

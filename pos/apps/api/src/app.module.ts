@@ -15,6 +15,7 @@ import { IoModule } from './io/io.module';
 import { FlowModule } from './stock/flow.module';
 import { CommerceModule } from './commerce/commerce.module';
 import { HealthModule } from './health/health.module';
+import { PublicProductsModule } from './public/public-products.module';
 import { PrismaModule } from './prisma/prisma.service';
 import { UsersModule } from './users/users.module';
 
@@ -37,6 +38,7 @@ import { UsersModule } from './users/users.module';
     FlowModule,
     CommerceModule,
     HealthModule,
+    PublicProductsModule,
   ],
   providers: [
     // Urutan penting: batas request -> sesi -> peran & izin aksi.

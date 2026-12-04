@@ -1,0 +1,4 @@
+# Hanya untuk tes lokal (tidak dipasang di container Render). Jalankan: python -m pytest
+-r requirements.txt
+pytest==9.1.1
+httpx==0.28.1
