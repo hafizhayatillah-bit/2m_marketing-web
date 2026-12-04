@@ -35,7 +35,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 06 | Kiosk offline (#2) + sinyal hidup & katalog berkala (#9) | 04 | Opus 5.5 | high | ✅ |
 | 07 | Cetak struk otomatis (#3) | 04 | Opus 5.5 | medium | ✅ |
 | 08 | Panel PIN staf di kiosk (#4) + lepas pairing pakai PIN (#11) | 04 | Opus 5.5 | high | ✅ |
-| 09 | UX kiosk semua cabang (#6, #7, #8, #10, #12) | 01 | Sonnet 5.5 | high | ⬜ |
+| 09 | UX kiosk semua cabang (#6, #7, #8, #10, #12) | 01 | Sonnet 5.5 | high | ✅ |
 | 10 | Matikan toko online bawaan POS | 04 | Sonnet 5.5 | high | ⬜ |
 | 11 | Website membaca produk dari POS | 03, 10 | Opus 5.5 | high | ⬜ |
 | 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | high | ⬜ |
@@ -570,6 +570,29 @@ Rute di Caddy:
 - Unit test pencarian lolos.
 - Cek di browser preview: ukuran 1280×800 dan 1920×1080 rapi; cari "5 kg beras" ketemu "Beras … 5 kg"; keypad membatasi stok; peringatan diam muncul lalu reset.
 - Kasir dan back office tidak berubah tampilannya (kelas `.k2*` hanya dipakai kiosk).
+
+**Catatan**
+- **Selesai 4 Des 2026 (✅, lokal; belum di-deploy).** Branch `wp-09-ux-kiosk`. Rincian file di `pos/ASAL.md`. Tanpa migrasi.
+- **Yang dibuat:**
+  - **#6 Cari:** kotak cari `readOnly` (`inputMode="none"`); sentuh → keyboard huruf di kolom kiri (keranjang dan tombol bayar tetap terlihat; keyboard fisik juga jalan). `cariBarang()` per kata urutan bebas ("5 kg beras" → "Beras Premium 5 kg"), hasil berawalan dan yang ada stok duluan; kata cocok ditandai. Tombol "Lihat N hasil" menutup keyboard.
+  - **#7 Keypad jumlah:** ketuk angka di keranjang → keypad. Ketukan pertama mengganti angka lama; di atas stok dipotong ke `unit.available` dengan pesan "Stok hanya N". Barang tidak bisa diubah ke 0 lewat keypad (tombol OK nonaktif); untuk menghapus tetap tombol −.
+  - **#8 Masih belanja?:** peringatan + hitung mundur 15 detik; sentuhan apa pun atau "Lanjut belanja" membatalkan; habis → keranjang dikosongkan. Batas diam dari `StoreCfg.idleDetik` (bawaan 90, dijepit 30–600), dibaca kiosk lewat `/kiosk/config` dan `/kiosk/pair`; bisa diatur di Admin → Pengaturan Toko ("Kiosk: tanya Masih belanja? setelah (detik)"). Tidak jalan saat menunggu bayar, dan tidak saat keypad PIN / panel staf terbuka.
+  - **#10 Bayar manual:** layar QR mode `manual`: total besar, "Ketik nominal persis Rp…", "tunjukkan bukti bayar ke petugas", hitung mundur dari `order.expiresAt` (berubah kuning kalau tinggal kurang dari 1 menit). Mode QRIS otomatis tidak berubah.
+  - **#12 Skala layar:** `html.kiosk-page` (hanya selama /kiosk terbuka) berukuran `clamp(16px, calc(1.2vmin + 8px), 24px)`; px → rem di semua kelas kiosk (daftar di `pos/ASAL.md`), keranjang 25rem.
+- **Keputusan:** (1) `idleDetik` ditambahkan ke Admin → Toko (plan hanya menyebut `StoreCfg`; tanpa kolom itu setelan tidak bisa diubah). (2) Konversi rem juga mencakup kelas kiosk lain (`.kbtn`, `.khd`, `.kpick`, `.kstaf*`, dll.), bukan hanya `.k2*`, supaya layar bayar, pairing, dan panel staf ikut skala; semuanya sudah dicek hanya dipakai kiosk. Kelas bersama dengan kasir (`.paytotal`, `.qrbox`) tidak disentuh. (3) Keypad jumlah dan keyboard dibuat ulang untuk gaya POS (`kiosk-input.tsx`), bukan disalin dari `kiosk-web` (Tailwind).
+- **Verifikasi:**
+  - `npm test`: 112 lolos (10 baru di `kiosk-ux.test.ts`: pencarian, sorotan, keypad, status idle, `idleDetik` di API dan web, hitung mundur). `npm run typecheck -w apps/web`, `npm run build -w apps/api`, `npm run build -w apps/web` (ekspor statis) lolos.
+  - **Browser preview** (Postgres 17 sementara di Docker, migrasi via `psql` + seed, API `dist`, web `next dev`; kiosk Jatibening Baru dipasangkan dengan kode 6 digit): 1280×800 → huruf dasar 17,6px; 1920×1080 → 20,96px, keranjang 524px, 8 kartu barang rapi. Cari "5 kg beras" → "Beras Premium 5 kg" dan "Beras Medium 25 kg", kata cocok ditandai, tombol "Lihat 2 hasil". Keypad: stok 3, ketuk "9" → "3" + "Stok hanya 3, jumlah diatur ke 3." → OK → jumlah 3, total benar. `idleDetik` 30 lewat Admin API: kiosk dibuka ulang membaca 30; peringatan muncul di detik ke-30 dengan hitung mundur; "Lanjut belanja" menutupnya; dibiarkan diam → keranjang kosong. Bayar manual: total, tiga langkah, hitung mundur 15:00 turun, QR 24rem (gambar uji; data uji belum punya gambar QRIS). Halaman login: huruf dasar 16px, tanpa kelas `kiosk-page`.
+- **Belum bisa dicek:**
+  - Layar sentuh dan keyboard sungguhan di PC toko (klik dari JS/mouse saja). Cek di WP-12/WP-13.
+  - Tombol bayar dengan QR asli dan tombol "Kosongkan keranjang" di peringatan idle tidak diklik satu per satu (logikanya `reset()` yang sama dengan timeout).
+  - Kasir dan back office dicek lewat kode (kelas `.k2*` dan kelas kiosk hanya dipakai `kiosk/page.tsx`, `kiosk-staff.tsx`, `kiosk-input.tsx`) dan halaman login; layar kasir penuh tidak dibuka di browser.
+- **Untuk WP berikutnya:**
+  - WP-10 menyentuh `admin/toko/page.tsx` lagi: kolom `idleDetik` ada di grid "Channel dan layanan"; jangan ikut disembunyikan, karena ini setelan kiosk, bukan toko online.
+  - WP-12: tambahkan ke checklist: layar sentuh PC toko (ketik di keyboard layar, keypad jumlah, peringatan idle) dan layar bayar manual dengan gambar QRIS asli.
+  - Teks "tunjukkan bukti bayar ke petugas" di layar bayar manual cocok dengan panel staf WP-08 (petugas membuka lewat logo).
+  - Di data uji lokal tidak ada gambar QRIS (`POS_MANUAL_QRIS_IMAGE_URL` / pengaturan toko): layar bayar menampilkan "QR belum tersedia" sampai gambar diisi.
+
 
 ---
 
