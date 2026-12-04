@@ -1,6 +1,6 @@
 import type { Role } from '../common/roles';
 
-/** Pengaturan toko per cabang (Toko Online › Pengaturan Toko). */
+/** Pengaturan toko per cabang (Kiosk › Pengaturan Kiosk & Pembayaran). */
 export interface StoreCfg {
   online: boolean;
   kiosk: boolean;
@@ -62,4 +62,12 @@ export function swalayanChanges(prev: unknown, next: unknown): SwalayanChange[] 
 /** Hanya Superadmin yang boleh menyalakan/mematikan kiosk swalayan. */
 export function canChangeSwalayan(role: Role): boolean {
   return role === 'SUPERADMIN';
+}
+
+/**
+ * Toko online bawaan POS (WP-10) hanya buka kalau `shop_enabled` tersimpan persis `true`.
+ * Setelan yang belum ada atau bukan boolean dianggap tutup, supaya lupa mengisi tidak membuka toko.
+ */
+export function shopEnabled(value: unknown): boolean {
+  return value === true;
 }

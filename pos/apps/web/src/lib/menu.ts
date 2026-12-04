@@ -72,10 +72,10 @@ export const MENU: MenuGroup[] = [
     ],
   },
   {
-    section: 'Transaksi', label: 'Toko Online', icon: 'globe', roles: SA_KC, children: [
+    section: 'Transaksi', label: 'Kiosk', icon: 'globe', roles: SA_KC, children: [
       { label: 'Pesanan Masuk', href: '/transaksi/pesanan', phase: 4 },
-      { label: 'Katalog Online', href: '/toko-online/katalog', phase: 4 },
-      { label: 'Pengaturan Toko', href: '/admin/toko', roles: SA, phase: 4 },
+      { label: 'Katalog Kiosk', href: '/toko-online/katalog', phase: 4 },
+      { label: 'Pengaturan Kiosk & Pembayaran', href: '/admin/toko', roles: SA, phase: 4 },
       { label: 'Perangkat Kiosk', href: '/admin/kiosk', roles: SA, phase: 4 },
     ],
   },

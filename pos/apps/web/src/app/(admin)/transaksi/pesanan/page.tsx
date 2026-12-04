@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { exportCsv } from '@/lib/csv';
 import { rp } from '@/lib/fmt';
 import { useSession } from '@/lib/session';
+import { useShopEnabled } from '@/lib/shop';
 import { Drawer, FormDrawer, Modal, Msg, SearchBox } from '@/components/ui';
 
 interface Ord { id: string; number: string; channel: 'KIOSK' | 'ONLINE'; branchId: string; status: string; subtotal: number; deliveryFee: number; total: number; fulfilment: string; customerName: string | null; customerPhone: string | null; address: string | null; note: string | null; refundDone: boolean; createdAt: string; expiresAt: string; log: { t: string; s: string; by: string }[]; payment: { provider: string; status: string; paidAt: string | null } | null; items: { name: string; unitName: string; qty: number; unitPrice: number }[] }
@@ -21,6 +22,7 @@ const needRefund = (o: Ord) => !!o.note?.startsWith('PERLU REFUND') && !o.refund
 
 export default function PesananPage() {
   const { me } = useSession();
+  const shopOn = useShopEnabled(); // toko online bawaan mati bawaannya (WP-10): pesanan yang tampil hanya dari kiosk
   const [rows, setRows] = useState<Ord[]>([]);
   const [f, setF] = useState({ cab: '', ch: '', st: '' });
   const [gcab, setGcab] = useCab();
@@ -48,8 +50,8 @@ export default function PesananPage() {
   return (
     <>
       <div className="row between" style={{ alignItems: 'flex-start', gap: 12 }}>
-        <div><h1 className="h1">Pesanan Masuk</h1><p className="muted" style={{ margin: '4px 0 0', maxWidth: 780 }}>Pesanan dari toko online dan kiosk. Stok dikunci begitu pesanan dibuat, dan baru berkurang setelah dibayar. Kalau tidak dibayar sampai batas waktu, kuncinya lepas sendiri.</p></div>
-        <div className="row"><a className="btn withic" href="/toko" target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>Buka toko online</a><a className="btn withic" href="/kiosk" target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>Buka layar kiosk</a></div>
+        <div><h1 className="h1">{shopOn ? 'Pesanan Masuk' : 'Pesanan dari kiosk'}</h1><p className="muted" style={{ margin: '4px 0 0', maxWidth: 780 }}>Pesanan dari {shopOn ? 'toko online dan kiosk' : 'kiosk'}. Stok dikunci begitu pesanan dibuat, dan baru berkurang setelah dibayar. Kalau tidak dibayar sampai batas waktu, kuncinya lepas sendiri.</p></div>
+        <div className="row">{shopOn && <a className="btn withic" href="/toko" target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>Buka toko online</a>}<a className="btn withic" href="/kiosk" target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>Buka layar kiosk</a></div>
       </div>
       <Msg text={msg.t} ok={msg.ok} />
       {need.length > 0 && <div className="banner" style={{ background: 'var(--warning-50)', color: 'var(--warning)' }}>{need.length} pesanan batal sudah dibayar dan menunggu refund ke pembeli ({rp(need.reduce((a, o) => a + o.total, 0))}).</div>}
@@ -57,11 +59,11 @@ export default function PesananPage() {
         <div className="mcard"><span>Menunggu bayar</span><b>{cnt((o) => o.status === 'MENUNGGU_BAYAR')}</b><span>stok sedang dikunci</span></div>
         <div className="mcard"><span>Perlu disiapkan</span><b>{cnt((o) => ['DIBAYAR', 'DISIAPKAN'].includes(o.status))}</b><span>sudah dibayar</span></div>
         <div className="mcard"><span>Siap diambil / dikirim</span><b>{cnt((o) => ['SIAP_DIAMBIL', 'DIKIRIM'].includes(o.status))}</b><span>menunggu serah terima</span></div>
-        <div className="mcard"><span>Omzet online hari ini</span><b>{rp(omzet)}</b><span>{hari.length} pesanan</span></div>
+        <div className="mcard"><span>{shopOn ? 'Omzet online hari ini' : 'Omzet kiosk hari ini'}</span><b>{rp(omzet)}</b><span>{hari.length} pesanan</span></div>
       </div>
       <div className="toolbar">
         {me.branches.length > 1 && <select className="sel" aria-label="Cabang" value={f.cab} onChange={(e) => setGcab(e.target.value)}><option value="">Semua cabang</option>{me.branches.map((b) => <option key={b.id} value={b.id}>{bn(b.id)}</option>)}</select>}
-        <div className="segs" role="group" aria-label="Channel">{([['', 'Semua'], ['ONLINE', 'E-commerce'], ['KIOSK', 'Kiosk']] as const).map(([k, l]) => <button key={k} aria-pressed={f.ch === k} onClick={() => setF({ ...f, ch: k })}>{l}</button>)}</div>
+        {shopOn && <div className="segs" role="group" aria-label="Channel">{([['', 'Semua'], ['ONLINE', 'E-commerce'], ['KIOSK', 'Kiosk']] as const).map(([k, l]) => <button key={k} aria-pressed={f.ch === k} onClick={() => setF({ ...f, ch: k })}>{l}</button>)}</div>}
         <select className="sel" aria-label="Status" value={f.st} onChange={(e) => setF({ ...f, st: e.target.value })}><option value="">Semua status</option>{Object.entries(ST).map(([k, v]) => <option key={k} value={k}>{v[0]}</option>)}</select>
         <SearchBox value={q} onChange={setQ} placeholder="Cari nomor, nama, atau HP" />
         <div style={{ flex: 1 }} />

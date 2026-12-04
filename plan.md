@@ -36,7 +36,7 @@ Diperbarui otomatis oleh `/wp` setelah setiap WP selesai.
 | 07 | Cetak struk otomatis (#3) | 04 | Opus 5.5 | medium | ✅ |
 | 08 | Panel PIN staf di kiosk (#4) + lepas pairing pakai PIN (#11) | 04 | Opus 5.5 | high | ✅ |
 | 09 | UX kiosk semua cabang (#6, #7, #8, #10, #12) | 01 | Sonnet 5.5 | high | ✅ |
-| 10 | Matikan toko online bawaan POS | 04 | Sonnet 5.5 | high | ⬜ |
+| 10 | Matikan toko online bawaan POS | 04 | Sonnet 5.5 | high | ✅ |
 | 11 | Website membaca produk dari POS | 03, 10 | Opus 5.5 | high | ⬜ |
 | 12 | Uji end-to-end di Render + perbaikan | 03, 05–11 | Opus 5.5 | high | ⬜ |
 | 13 | Peralihan Jatibening Baru (runbook + hari H) | 12 | Sonnet 5.5 | medium | ⬜ |
@@ -626,6 +626,33 @@ Toko online tercampur dengan kiosk dan kasir di modul `commerce`:
 
 **Catatan**
 - Online shopping sendiri yang akan datang tidak memakai `/toko`. Kalau butuh data produk, pakai endpoint produk publik dari WP-11.
+- **Selesai 4 Des 2026 (✅, lokal; belum di-deploy).** Branch `wp-10-matikan-toko-online`. Rincian file di `pos/ASAL.md`. Tanpa migrasi.
+- **Yang dibuat:**
+  - **Tombol utama:** `shop_enabled` bawaan `false`. Aturan di API dan web sama: hanya `true` persis yang buka, belum ada/rusak = tutup (sebelumnya `!== false`, yang menganggap belum ada = buka).
+  - **API:** `ShopOpenGuard` membuat seluruh `/api/shop/*` (setelan, katalog, terdekat, buat pesanan, lacak) menjawab **404** saat mati. Guard hanya di `ShopController`; kiosk, webhook `/payments/*`, dan `/commerce/*` tidak tersentuh. `createOrder` untuk channel ONLINE tetap menolak ("Toko online sedang tutup") sebagai lapis kedua.
+  - **Web:** `/toko` menampilkan "Belum tersedia". Menu: grup **Kiosk** (Pesanan Masuk, Katalog Kiosk, Pengaturan Kiosk & Pembayaran, Perangkat Kiosk). Bagian khusus online disembunyikan lewat `useShopEnabled()` di Pengaturan Kiosk, Pesanan, Katalog, Data Cabang, Global Settings (daftar di `pos/ASAL.md`). Menyalakan `shop_enabled` lagi memunculkan semuanya kembali.
+- **Keputusan:**
+  - Selain `shop_delivery_flat` dan `shop_free_delivery_above`, saya juga menyembunyikan `shop_ecom_buffer` ("Cadangan stok untuk pembeli di toko") dan `ttl_online` ("Batas waktu kunci stok E-commerce") di Global Settings, karena hanya berguna untuk online. Nilainya tetap tersimpan. Halaman Stok Tertahan masih membaca `shop_ecom_buffer` (tidak diubah).
+  - Jam layanan, Minimal belanja, dan "Siapa boleh belanja" di Pengaturan Kiosk ikut disembunyikan: dicek hanya dipakai `/toko` dan `createOrder` ONLINE, bukan kiosk. `idleDetik`, mode swalayan, dan cetak struk tetap tampil.
+  - Saat toko mati, aksi massal di Katalog Kiosk hanya mengubah `kiosk`; pilihan `online` per produk dibiarkan. Form Data Cabang tidak memanggil `PATCH .../geo` (lat/lng/radius/`ecomEnabled` tidak berubah).
+  - Ikon grup menu tetap globe (belum ada ikon kiosk di `sidebar.tsx`); kosmetik, bisa nanti.
+  - Nama rute `/toko-online/katalog` dan `/admin/toko` tidak diubah, supaya Akses Menu (kunci `href`) tetap berlaku. Kunci tata letak Manajemen Menu memakai label grup, jadi tata letak yang tersimpan dengan "Toko Online" tidak lagi cocok. Bawaan produksi masih kosong; kalau pernah diatur, atur ulang di Manajemen Menu.
+- **Verifikasi:**
+  - `npm test`: 118 lolos (6 baru di `shop-off.test.ts`: bawaan seed `false`, `shopEnabled`, `shopOpen`, guard 404 lalu lolos saat dinyalakan, guard hanya di `ShopController` dan semua rute toko berada di bawahnya, `createOrder` ONLINE ditolak). `npm run typecheck -w apps/web`, `npm run build -w apps/api`, dan `npm run build -w apps/web` (ekspor statis, `out/` terbentuk) lolos.
+  - **Lokal ujung-ke-ujung** (Postgres 17 sementara di Docker; migrasi lewat `psql`; seed; API `dist`; web `next dev`): seed pertama → `shop_enabled=false`; diubah ke `true` lalu seed ulang → tetap `true` (tidak ditimpa). `GET /api/shop/settings`, `/catalog`, `/nearest`, `/orders/:no`, dan `POST /api/shop/orders` → 404; `/api/kiosk/config` tanpa token → 401 dan webhook Midtrans tanpa tanda tangan → 401 (bukan 404, jadi masih hidup).
+  - Browser: `/toko/` "Belum tersedia". Sidebar tanpa teks "Toko Online". Pengaturan Kiosk & Pembayaran hanya berisi Payment gateway (QRIS) dan Kiosk (swalayan, cetak struk, batas diam). Pesanan dari kiosk, Katalog Kiosk (tanpa kolom Toko online), Data Cabang (tanpa kolom dan bagian Toko online), Global Settings (grup Toko Online hanya "Toko online bawaan buka") sesuai. Dinyalakan dari Global Settings → setelan online muncul lagi, `/api/shop/settings` 200, `/toko/` menampilkan toko, audit `setting.update` tercatat; dimatikan lagi → semuanya tersembunyi.
+  - **Kiosk, kasir, dan pesanan tetap jalan** (lewat API, akun uji lokal): kiosk Tambun dipasangkan dengan kode 6 digit, katalog 3 produk, pesanan kiosk dibuat (`K…`, KIOSK, bayar `manual`), muncul di Pesanan dari kiosk (omzet kiosk Rp28.000), konfirmasi bayar → SELESAI, stok 200 → 198. QRIS statis disimpan dan `GET /sales/qris/mode` mengembalikan `staticQr`. Layar `/kiosk/` terbuka (pairing).
+- **Belum dicek:**
+  - Layar kasir penuh dan kiosk dengan sentuhan tidak dibuka di browser (`kiosk/page.tsx` tidak diubah WP ini). Teks petunjuk QRIS statis di kasir hanya berubah kata, dicek lewat typecheck.
+  - Login `Kepala Cabang` ke halaman-halaman yang disembunyikan (hanya Superadmin yang saya coba di browser). Logikanya sama (satu hook).
+- **[USER] setelah deploy WP ini (penting):**
+  - **Di produksi `shop_enabled` sekarang `true`** (dicek 4 Des lewat `GET https://2msembako.id/pos-api/shop/settings` → `enabled: true`; nilainya tersimpan sejak seed pertama). Seed tidak menimpa nilai yang sudah ada, jadi deploy saja **tidak menutup toko online**. Tutup lewat Master → Global Settings → grup Toko Online → matikan "Toko online bawaan buka" (Superadmin, tercatat di audit log). Alternatif SQL di Supabase SQL Editor: `update pos."Setting" set value = 'false'::jsonb where key = 'shop_enabled';`.
+  - Setelah itu cek: `https://2msembako.id/pos-api/shop/settings` → 404 dan `https://twom-pos-web.onrender.com/toko/` → "Belum tersedia".
+  - Perubahan di `pos/apps/api/**` me-restart container website juga (satu deploy, lihat catatan WP-03).
+- **Untuk WP berikutnya:**
+  - WP-11: endpoint produk publik yang baru jangan dipasang di `ShopController` (itu tertutup). Buat controller sendiri dengan `@Public()` dan batas laju.
+  - WP-12: tambahkan ke checklist: `/pos-api/shop/*` 404 di produksi, menu "Kiosk" muncul benar untuk Kepala Cabang (tanpa "Pengaturan Kiosk & Pembayaran", itu khusus Superadmin), dan kiosk belanja + bayar manual tetap jalan setelah deploy.
+  - Saat uji lokal ada sisa proses `node dist/main.js` (API sesi WP-09) di `127.0.0.1:4000` yang menyembunyikan API baru di port yang sama. Cek `netstat -ano | findstr :4000` sebelum uji; saya memakai port 4010 untuk WP ini.
 
 ---
 

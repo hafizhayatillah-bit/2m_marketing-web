@@ -21,7 +21,7 @@ export const DEFAULT_SETTINGS: {
   { key: 'ttl_online', label: 'Batas waktu kunci stok E-commerce', group: 'Omnichannel & Shift', type: 'number', value: 30, description: 'Menit menunggu pembayaran online.' },
   { key: 'cash_tolerance', label: 'Toleransi selisih kas', group: 'Omnichannel & Shift', type: 'number', value: 5000, description: 'Di atas ini wajib alasan dan verifikasi Kepala Cabang (Rp).' },
   { key: 'drawer_limit', label: 'Batas uang di laci', group: 'Omnichannel & Shift', type: 'number', value: 5000000, description: 'Lewat dari ini kasir diminta setor ke brankas (Rp).' },
-  { key: 'shop_enabled', label: 'Toko online buka', group: 'Toko Online', type: 'boolean', value: true, description: 'Matikan untuk menutup toko online sementara.' },
+  { key: 'shop_enabled', label: 'Toko online bawaan buka', group: 'Toko Online', type: 'boolean', value: false, description: 'Mati (bawaan): halaman /toko dan API /api/shop/* ditutup, serta menu dan setelan khusus online disembunyikan. Kiosk dan kasir tidak terpengaruh.' },
   { key: 'shop_delivery_flat', label: 'Ongkir flat (Rp)', group: 'Toko Online', type: 'number', value: 10000, description: 'Berlaku untuk pesanan diantar.' },
   { key: 'shop_free_delivery_above', label: 'Gratis ongkir mulai belanja (Rp)', group: 'Toko Online', type: 'number', value: 0, description: '0 = tidak ada gratis ongkir.' },
   { key: 'shop_ecom_buffer', label: 'Cadangan stok untuk pembeli di toko', group: 'Omnichannel & Shift', type: 'number', value: 5, description: 'E-commerce melihat stok tersedia dikurangi angka ini (satuan dasar).' },

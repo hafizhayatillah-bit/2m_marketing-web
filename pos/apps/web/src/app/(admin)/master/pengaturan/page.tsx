@@ -9,6 +9,8 @@ interface Setting { key: string; label: string; group: string; type: string; val
 const GROUPS = ['Branding', 'Kasir', 'Harga & Diskon', 'Stok', 'Omnichannel & Shift', 'Toko Online'];
 const HIDE = ['shift_override_pin', 'ecom_buffer'];
 const OPTIONS: Record<string, [string, string][]> = { discount_controls_mode: [['enabled', 'Aktif (semua petugas)'], ['force_disabled', 'Dimatikan'], ['conditionally_disabled', 'Aktif bersyarat (Kepala Cabang & Superadmin)']] };
+// Khusus toko online bawaan (WP-10): disembunyikan selama shop_enabled mati. shop_enabled sendiri tetap tampil supaya bisa dinyalakan lagi.
+const ONLINE_ONLY = ['shop_delivery_flat', 'shop_free_delivery_above', 'shop_ecom_buffer', 'ttl_online'];
 const MONEY = ['additional_branch_price', 'cash_tolerance', 'drawer_limit', 'shop_delivery_flat', 'shop_free_delivery_above'];
 
 export default function SettingsPage() {
@@ -18,7 +20,8 @@ export default function SettingsPage() {
   useEffect(() => { void load(); }, [load]);
   const save = async (s: Setting, value: unknown) => { try { await api(`/settings/${s.key}`, { method: 'PATCH', json: { value } }); setMsg({ t: `${s.label} disimpan`, ok: true }); void load(); } catch (e) { setMsg({ t: (e as Error).message, ok: false }); } };
   // Pengaturan berbentuk JSON diatur di halamannya sendiri (Program Poin, Manajemen Menu).
-  const shown = rows.filter((s) => s.type !== 'json' && !HIDE.includes(s.key));
+  const shopOn = rows.find((s) => s.key === 'shop_enabled')?.value === true;
+  const shown = rows.filter((s) => s.type !== 'json' && !HIDE.includes(s.key) && (shopOn || !ONLINE_ONLY.includes(s.key)));
   const groups = [...new Set(shown.map((s) => s.group))].sort((a, b) => (GROUPS.indexOf(a) + 1 || 99) - (GROUPS.indexOf(b) + 1 || 99));
   return (
     <>
