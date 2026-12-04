@@ -918,11 +918,11 @@ Uji yang hanya bisa dibuktikan di produksi sungguhan: butuh perangkat toko, PIN/
 - WP-14 tidak menunggu bagian ini.
 
 **Bersih-bersih data uji WP-12** (setelah uji di atas selesai)
-- [ ] Matikan sakelar swalayan Pusat (dinyalakan hanya untuk uji).
-- [ ] Arsipkan/hapus 3 produk UJI + kategori/sub kategori "Uji Coba". **Catatan:** selama belum dibersihkan, produk UJI ikut tampil di `2msembako.id/product`.
-- [ ] Hapus perangkat kiosk "UJI Kiosk Pusat" (pesanan uji: K26120466420 kedaluwarsa, K26120498114 selesai).
-- [ ] Arsipkan akun `uji-kasir` dan `uji-kacab` (sudah punya riwayat, jadi tidak bisa dihapus permanen).
-- [ ] Void transaksi uji (INV-8345008-20261204-0001 s/d -0003) supaya laporan bersih; transaksi tidak bisa dihapus, hanya di-void.
+- [ ] Matikan sakelar swalayan Pusat (dinyalakan hanya untuk uji). Ini pengaturan, bukan data.
+- [ ] **Hapus permanen:** akun `uji-kasir` dan `uji-kacab` (tidak punya penjualan/shift atas namanya: penjualan kiosk tercatat atas nama perangkat, shift uji dibuka Superadmin); perangkat "UJI Kiosk Pusat" (pesanan menyimpan `deviceId` tanpa relasi, jadi tidak menghalangi); pesanan K26120466420 (kedaluwarsa; hanya status batal/kedaluwarsa yang bisa dihapus).
+- [ ] **Arsipkan (tidak ada fitur hapus/terpakai):** 3 produk UJI (Data Barang hanya punya Arsipkan); sub kategori + kategori "Uji Coba" (masih dipakai produk, jadi otomatis diarsipkan). **Catatan:** selama belum dibersihkan, produk UJI ikut tampil di `2msembako.id/product`.
+- [ ] **Void:** INV-8345008-20261204-0001 s/d -0003 (2 kasir + 1 kiosk K26120498114) supaya laporan bersih; transaksi tidak bisa dihapus.
+- Tetap tersimpan (tidak bisa dihapus, biarkan): shift kasir uji Pusat terminal 1, opname OPN-202612-001, riwayat mutasi stok, audit log. Satuan **Pcs** dipakai data asli, jangan dihapus.
 
 **Keputusan/saran yang belum dijadwalkan** (dari WP-12)
 - Kasir masih menerima modal per barang lewat katalog kasir (dipakai untuk harga Rekan, jual ke cabang lain, peringatan di bawah modal). Menutupnya berarti harga itu dihitung di server: keputusan bisnis.
