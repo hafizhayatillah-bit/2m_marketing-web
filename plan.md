@@ -917,12 +917,13 @@ Uji yang hanya bisa dibuktikan di produksi sungguhan: butuh perangkat toko, PIN/
 - [ ] Jatibening Baru jualan seharian penuh lewat kiosk swalayan tanpa dimatikan karena masalah.
 - WP-14 tidak menunggu bagian ini.
 
-**Bersih-bersih data uji WP-12** (setelah uji di atas selesai)
-- [ ] Matikan sakelar swalayan Pusat (dinyalakan hanya untuk uji). Ini pengaturan, bukan data.
-- [ ] **Hapus permanen:** akun `uji-kasir` dan `uji-kacab` (tidak punya penjualan/shift atas namanya: penjualan kiosk tercatat atas nama perangkat, shift uji dibuka Superadmin); perangkat "UJI Kiosk Pusat" (pesanan menyimpan `deviceId` tanpa relasi, jadi tidak menghalangi); pesanan K26120466420 (kedaluwarsa; hanya status batal/kedaluwarsa yang bisa dihapus).
-- [ ] **Arsipkan (tidak ada fitur hapus/terpakai):** 3 produk UJI (Data Barang hanya punya Arsipkan); sub kategori + kategori "Uji Coba" (masih dipakai produk, jadi otomatis diarsipkan). **Catatan:** selama belum dibersihkan, produk UJI ikut tampil di `2msembako.id/product`.
-- [ ] **Void:** INV-8345008-20261204-0001 s/d -0003 (2 kasir + 1 kiosk K26120498114) supaya laporan bersih; transaksi tidak bisa dihapus.
-- Tetap tersimpan (tidak bisa dihapus, biarkan): shift kasir uji Pusat terminal 1, opname OPN-202612-001, riwayat mutasi stok, audit log. Satuan **Pcs** dipakai data asli, jangan dihapus.
+**Bersih-bersih data uji WP-12** — **selesai 5 Des** (atas permintaan user, dilakukan sebelum uji di atas; uji di atas nanti memakai data/perangkat sungguhan)
+- [x] Sakelar swalayan Pusat dimatikan (cetak struk otomatis ikut mati; "Kiosk self-order" Pusat tetap menyala).
+- [x] **Dihapus permanen:** akun `uji-kacab`; perangkat "UJI Kiosk Pusat"; pesanan K26120466420 (kedaluwarsa).
+- [x] **`uji-kasir` diarsipkan, tidak bisa dihapus:** saat uji akses Kasir, akun ini sempat membuka shift Pusat terminal 1 (16.56 UTC, modal Rp0, tanpa transaksi). Shift itu ditutup Superadmin dengan hitungan Rp0 (seharusnya Rp0, selisih 0), dan riwayat shift membuat akun hanya bisa diarsipkan.
+- [x] **Diarsipkan:** 3 produk UJI; sub kategori 10101 + kategori 101 "Uji Coba" (hapus → otomatis arsip karena masih dipakai). Dicek: `2msembako.id/product` dan `/pos-api/public/products` tidak lagi menampilkan UJI.
+- [x] **Di-void** (alasan "Data uji WP-12 (bersih-bersih)"): INV-8345008-20261204-0001, -0002, -0003. Laporan Laba Pusat 1–5 Des: 0 transaksi, omzet Rp0.
+- Tetap tersimpan (tidak bisa dihapus): pesanan K26120498114 (SELESAI), 2 shift uji Pusat terminal 1 (keduanya tertutup), opname OPN-202612-001, riwayat mutasi stok, audit log. Satuan **Pcs** dipakai data asli, dibiarkan.
 
 **Keputusan/saran yang belum dijadwalkan** (dari WP-12)
 - Kasir masih menerima modal per barang lewat katalog kasir (dipakai untuk harga Rekan, jual ke cabang lain, peringatan di bawah modal). Menutupnya berarti harga itu dihitung di server: keputusan bisnis.
