@@ -1,6 +1,20 @@
 # Blueprint Ekspansi Sistem Manajemen 2M Sembako
 
-Dec 1, 2026 · @Hafizh · Revisi 4: dua web service, `absensi_2m` dijadikan `management-api`
+Dec 1, 2026 · @Hafizh · Revisi 4: dua web service, `absensi_2m` dijadikan `management-api` · **Catatan revisi 5 Des 2026 (WP-15): kasir sekarang 2m-sembako-pos, lihat kotak di bawah**
+
+> **Revisi 5 Des 2026: asumsi kasir berubah.** Dokumen ini ditulis saat kasir masih FastAPI buatan project ini (`kasir-api`, tabel kasir di schema `public`, `app/services/stock.py`, kiosk dan admin POS di `kiosk-web/` dan `admin-pos-web/`). Sejak migrasi di `plan.md` (keputusan #1–#12), **kasir semua cabang adalah 2m-sembako-pos** yang disalin ke `pos/` di repo ini. Bagian yang bergantung pada kasir lama ditandai **\[Tidak berlaku]** atau **\[Revisi]** di bawah; teks aslinya tetap dibiarkan supaya jejak keputusan tidak hilang.
+>
+> | Di dokumen ini | Sekarang |
+> | --- | --- |
+> | `kasir-api` / service `2m-sembako-api` sebagai API kasir | `2m-sembako-api` kini satu container Docker: FastAPI (website saja) + NestJS (API POS di `/pos-api/*`) di belakang Caddy. API kasir = **NestJS di `pos/apps/api`** |
+> | Skema `public` = kasir | `public` = **website** (user `web_app`). Kasir ada di schema **`pos`** (user `pos_app`) |
+> | Tabel kasir `orders`, `order_items`, `stock_movements`, `branch_stock`, `expenses`, `products` | Tabel POS (Prisma) di schema `pos`: `Sale`, `StockMovement`, stok per cabang, dan seterusnya. Nama dan kolomnya **berbeda**; kontrak data di bawah perlu dipetakan ulang saat `management-api` dibangun |
+> | `app/services/stock.py`, `/admin-pos/reports/summary` | Logika stok dan laporan ada di NestJS (`pos/apps/api/src/stock`, dst.) |
+> | Admin POS dengan satu akun bersama | Back office POS dengan 3 peran (Kasir, Kepala Cabang, Superadmin) dan akses per cabang |
+> | Frontend kiosk dan admin POS disajikan FastAPI, lalu dipindah ke static site | Frontend POS sudah **static site** `2m-pos-web`; kiosk lama dan admin POS lama dinonaktifkan (WP-14) |
+> | Supabase Free, belum jalan | Tetap satu project Supabase; paket mengikuti keputusan owner (cek status terkini) |
+>
+> **Yang tetap berlaku:** rencana `management-api` dari `absensi_2m` (Gaji, Aset, Laporan), skema `absensi` dan `mgmt`, aturan hitung laba, kategori BPJS/THR, cabang "Umum", gaji per periode Hijriah. Keputusan #12 di `plan.md`: sistem manajemen (gaji, aset) jadi proyek terpisah di luar plan migrasi. Saat dikerjakan, `management-api` membaca schema `pos` (bukan `public`) dengan role read-only baru, dan perubahan data kasir dikirim ke API POS.
 
 ## Ringkasan
 
@@ -21,13 +35,13 @@ Hasil MVP: satu laporan laba per cabang dan keseluruhan, termasuk susut stok, bi
 
 | Komponen | Fungsi saat ini | Catatan |
 | --- | --- | --- |
-| Kasir (kiosk self-service) + admin POS | Order, pembayaran QRIS, stok per cabang, barang masuk, opname, biaya operasional, laporan laba per cabang | Repo `2m_project`. Satu service FastAPI + SQLAlchemy + Alembic (`2m-sembako-api`) di Render Starter; juga menyajikan frontend kiosk dan admin POS. Login admin POS satu akun bersama |
+| **\[Tidak berlaku]** Kasir (kiosk self-service) + admin POS | Order, pembayaran QRIS, stok per cabang, barang masuk, opname, biaya operasional, laporan laba per cabang | Repo `2m_project`. Satu service FastAPI + SQLAlchemy + Alembic (`2m-sembako-api`) di Render Starter; juga menyajikan frontend kiosk dan admin POS. Login admin POS satu akun bersama |
 | Marketing web | Info toko, gambar bisa diubah lewat admin CMS | Halaman statis; gambar di Cloudinary |
 | Gaji | Estimasi gaji per periode **Hijriah** dari data absensi, jabatan dan nominal, slip PDF | Repo `absensi_2m`. FastAPI + psycopg raw SQL, migrasi `.sql` manual, di Render. Absensi ditarik harian dari API pusat lewat GitHub Actions |
 | Aset (Alokasi Aset) | Data aset per divisi, dan pembagian sebagian laba bulanan (**Masehi**) untuk menutup biaya aset | Repo yang sama dengan Gaji. **Bukan penyusutan akuntansi.** Laba per divisi diinput manual |
 | Stok dan sistem lama | Sebelumnya dipegang IT pusat grup | Sedang dipindah ke sistem sendiri |
 
-Yang **sudah ada** di kasir:
+Yang **sudah ada** di kasir **\[Revisi: ini daftar kasir FastAPI lama. 2m-sembako-pos sudah punya ledger stok, modal rata-rata, biaya, dan laporan sendiri; periksa kecocokannya saat Fase 0/1 dikerjakan]**:
 
 - Ledger stok `stock_movements` (tipe `in`, `out`, `adjust`, `sale`). Semua perubahan stok lewat satu jalur (`app/services/stock.py`) dengan row lock dan `qty_after`.
 - Modal per cabang dihitung rata-rata tertimbang dari harga barang masuk, lalu di-snapshot ke `order_items.cost_price` saat order dibuat.
@@ -54,6 +68,8 @@ Yang **belum ada**:
 
 ## Arsitektur target
 
+> **\[Revisi 5 Des 2026]** Baca `kasir-api` sebagai NestJS API POS, `public` sebagai schema `pos`, dan "Kiosk / Admin POS" sebagai static site `2m-pos-web`. Marketing web kini FastAPI yang tetap dirender server (bukan static site) dan membaca produk dari POS. Susunan Render yang berlaku ada di [README](../README.md).
+
 ```mermaid
 flowchart LR
   subgraph Frontend["Render Static Site"]
@@ -79,14 +95,14 @@ flowchart LR
 
 Dua web service:
 
-- **`kasir-api`** adalah service `2m-sembako-api` yang sekarang. Isinya kiosk, admin POS, stok, penjualan, biaya operasional, dan API untuk marketing web. Hanya menulis ke skema `public` dan tidak membaca data gaji.
+- **`kasir-api`** **\[Tidak berlaku: sekarang NestJS API POS di container `2m-sembako-api`, lihat kotak revisi]** adalah service `2m-sembako-api` yang dulu. Isinya kiosk, admin POS, stok, penjualan, biaya operasional, dan API untuk marketing web. Hanya menulis ke skema `public` dan tidak membaca data gaji.
 - **`management-api`** adalah aplikasi `absensi_2m` yang sekarang, ditambah modul **Laporan** (laba per cabang dan gabungan, tutup buku, jurnal). Gaji dan Aset tetap seperti sekarang. Login per orang dan permission yang sudah ada dipakai ulang; laporan mendapat permission baru, misalnya `laporan`.
 
 Kenapa tidak dijadikan satu service saja: deploy atau job laporan yang bermasalah akan ikut mematikan kiosk di toko. Kenapa tidak tiga service: `absensi_2m` sudah punya stack yang sama (FastAPI + Supabase), auth, dan data Gaji + Aset, jadi service ketiga hanya menambah biaya dan integrasi lintas service.
 
 Satu project Supabase, tiga skema:
 
-- `public` tetap jadi skema kasir. Tabelnya tidak dipindah, supaya migrasi Alembic yang ada tidak perlu diubah.
+- **\[Tidak berlaku: `public` kini skema website, kasir di schema `pos`]** `public` tetap jadi skema kasir. Tabelnya tidak dipindah, supaya migrasi Alembic yang ada tidak perlu diubah.
 - `absensi` berisi tabel Gaji + Aset yang sekarang, dipindah dari database `absensi_2m` yang lama. Skema sendiri supaya nama tabelnya tidak bisa bentrok dengan tabel kasir. Kode `absensi_2m` memakai nama tabel tanpa skema, jadi `search_path` diatur ke `absensi, mgmt, public` saat koneksi dibuka di `get_db`.
 - `mgmt` berisi jurnal, tabel pemetaan ID, dan agregat harian milik modul Laporan.
 - `management-api` memakai role database yang hanya bisa `SELECT` di `public`, dan menulis di `absensi` serta `mgmt`. `kasir-api` tidak diberi akses ke `absensi` dan `mgmt`.
@@ -97,7 +113,7 @@ Management **melihat** data kasir dengan membaca database langsung (stok, receip
 
 Modul Laporan ditulis mengikuti aturan kerja `absensi_2m`: raw SQL dengan psycopg, migrasi `.sql` aditif yang dijalankan owner, tanpa dependency runtime baru, satu tahap satu branch, dan setiap route wajib lolos `test_route_guard.py`.
 
-Ini target, bukan kondisi sekarang. Sekarang frontend kiosk dan admin POS masih disajikan oleh `2m-sembako-api`, dan database absensi masih terpisah. Keduanya langkah migrasi tersendiri (lihat roadmap).
+Ini target, bukan kondisi sekarang. **\[Revisi: frontend POS sudah static site; yang belum adalah database absensi.]** Dulu frontend kiosk dan admin POS disajikan oleh `2m-sembako-api`, dan database absensi masih terpisah. Keduanya langkah migrasi tersendiri (lihat roadmap).
 
 ## Lapisan manajemen: kontrak data
 
@@ -168,9 +184,9 @@ Total sekitar **$39/bulan**: dua web service $14 dan satu project Supabase Pro $
 
 | Komponen | Pilihan | Biaya | Catatan |
 | --- | --- | --- | --- |
-| `kasir-api` | Render web service Starter, 512 MB RAM, 0,5 CPU | $7/bulan | Service `2m-sembako-api` yang sekarang; jarang di-deploy |
+| `kasir-api` **\[Revisi: kini container gabungan website + API POS]** | Render web service Starter, 512 MB RAM, 0,5 CPU | $7/bulan | Service `2m-sembako-api`; terukur ±205 MB (WP-03), jadi masih muat |
 | `management-api` | Render web service Starter | $7/bulan | Service `absensi_2m`. Naik ke Standard (2 GB, $25/bulan) hanya bila kena OOM, misalnya saat ZIP slip gaji dan tutup buku berjalan bersamaan |
-| Frontend kiosk, admin POS, marketing | Render Static Site | $0 | Gratis dengan CDN; perlu dipindah dari `2m-sembako-api` |
+| Frontend POS (kasir, back office, kiosk) | Render Static Site `2m-pos-web` | $0 | **\[Sudah dikerjakan WP-03.]** Marketing web tidak jadi static site: tetap di `2m-sembako-api` supaya SEO dirender server |
 | Database | Supabase Pro, **satu project** | $25/bulan | 8 GB, backup harian 7 hari, tanpa pause. Harga sudah termasuk project pertama; project tambahan mulai $10/bulan, karena itu semua skema ditaruh di satu project |
 | Penarikan absensi | GitHub Actions | $0 | Sudah berjalan; tidak membebani web service |
 | Gambar | Cloudinary | Paket gratis dulu | Pantau kuota kredit di dashboard |
@@ -206,7 +222,7 @@ Kasir belum jalan (masih menunggu QRIS), jadi sekarang waktu paling aman untuk m
 6. Uji: login, daftar periode dan estimasi gaji, slip PDF dan ZIP, satu kali penarikan absensi, ringkasan Aset, dan pratinjau alokasi (dry-run, termasuk `pg_advisory_xact_lock` lewat pooler).
 7. Database lama tidak dihapus sampai gajian 10 Des selesai dan periodenya final. Bila ada masalah sebelum itu, kembalikan `DATABASE_URL` ke database lama. Perubahan yang terjadi di database baru sejak pindah harus diulang manual, jadi selama masa uji jangan ada input nominal atau finalisasi kecuali perlu.
 
-**Fase 0: Rapikan data kasir** (di repo kasir, tanpa service baru)
+**Fase 0: Rapikan data kasir** (di repo kasir, tanpa service baru) **\[Revisi: butir di bawah merujuk kasir FastAPI lama; sebagian sudah ada di 2m-sembako-pos. Cek ulang terhadap `pos/` sebelum dikerjakan, jangan diterapkan ke `app/` lama.]**
 
 - Isi `cost_price` untuk semua produk aktif di semua cabang.
 - Wajibkan SKU untuk produk yang dijual (`products.sku` sekarang boleh kosong).
@@ -214,7 +230,7 @@ Kasir belum jalan (masih menunggu QRIS), jadi sekarang waktu paling aman untuk m
 - Tegakkan `stock_movements` sebagai append-only di level database (cabut hak `UPDATE`/`DELETE` dari role aplikasi, atau pakai trigger). Sekarang aturan ini baru dijaga lewat kode.
 - Hapus "Gaji staf" dan "Sewa" dari kategori biaya bawaan admin POS, karena gaji dan sewa datang dari modul Gaji dan Aset.
 
-**Fase 1: Laporan laba lengkap dari data kasir** (masih di admin POS)
+**Fase 1: Laporan laba lengkap dari data kasir** (masih di admin POS) **\[Revisi: "admin POS" = back office 2m-sembako-pos]**
 
 - Tambahkan susut stok ke laporan per cabang.
 - Tambahkan laporan gabungan semua cabang, dengan filter cabang dan periode.
@@ -233,7 +249,7 @@ Gate 1: untuk satu cabang selama satu bulan penuh, laba dari laporan cocok denga
 - Pindahkan frontend kasir ke Render Static Site.
 - Opsional: isi otomatis "laba sebelum alokasi aset" per divisi toko di modul Aset dari laporan laba.
 
-**Fase 3: Void/retur, PO, dan mode offline di kasir**
+**Fase 3: Void/retur, PO, dan mode offline di kasir** **\[Revisi: 2m-sembako-pos sudah punya akun per peran dan cabang, PO, pindah stok, harga per cabang, dan kiosk offline (WP-06). Butir yang belum ada di `pos/` tetap berlaku sebagai pekerjaan nanti; yang sudah ada tidak dibangun ulang di FastAPI.]**
 
 - **Akun per cabang di web admin:** satu akun per kepala cabang, hanya bisa membuka cabangnya sendiri, menggantikan akun bersama sekarang. Memakai ulang pola login `absensi_2m`. Ini harus ada sebelum PO, supaya tercatat cabang mana yang mengajukan dan menerima barang.
 - Void/retur untuk order `PAID`: entri koreksi penjualan dan movement stok balik.

@@ -1,5 +1,7 @@
 # Daftar port: fitur kiosk-web → web2m-kiosk
 
+> **USANG (5 Des 2026, WP-15).** Dokumen ini diganti [tambahan-kiosk-2m-sembako-pos.md](tambahan-kiosk-2m-sembako-pos.md). web2m-kiosk tidak dipakai lagi (keputusan #3 `plan.md`); kiosk dan kasir semua cabang memakai 2m-sembako-pos di `pos/`. `kiosk-web/` dinonaktifkan (WP-14). Isi di bawah disimpan hanya sebagai rujukan sejarah; jangan dipakai sebagai petunjuk kerja.
+
 Tanggal: 4 Desember 2026
 
 Basis ke depan: **web2m-kiosk** (Next.js 14 + Supabase, folder luar `web2m-kiosk/web2m-kiosk/`, Tahap 0–9).
